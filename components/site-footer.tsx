@@ -1,4 +1,5 @@
 import { Logo } from "@/components/brand/logo";
+import { Contributors } from "@/components/contributors";
 
 const FOOTER_LINKS = [
   { href: "/#cara-kerja", label: "Cara Kerja" },
@@ -38,6 +39,8 @@ export function SiteFooter() {
             ))}
           </nav>
         </div>
+
+        <Contributors />
 
         <div className="mt-8 flex flex-col gap-3 border-t border-cream/10 pt-6 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em] text-sage/75 sm:flex-row sm:items-center sm:justify-between">
           <span>© {year} ClearClip</span>

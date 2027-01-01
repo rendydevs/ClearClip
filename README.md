@@ -38,6 +38,9 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
   ![Seksi Galeri HP-mu dengan Container Scroll Animation](docs/screenshots/container-scroll.png)
 
 - Indikator **progres scroll** 2 px berwarna lime di bawah header mengikuti posisi baca halaman. Nilainya berasal dari `useScroll` Motion, jadi tetap akurat saat smooth scroll Lenis aktif maupun saat `prefers-reduced-motion` menonaktifkan animasi transform.
+- Footer setiap halaman menampilkan bagian **Kontributor** (`#kontributor`) berisi kartu profil GitHub **rendydevs** dengan avatar GitHub asli dan **DeepSeek Agent** dengan mark orisinalnya, lengkap dengan peran dan tautan GitHub.
+
+  ![Bagian Kontributor di footer ClearClip](docs/screenshots/contributors.png)
 
 Yang belum:
 
@@ -383,6 +386,7 @@ app/
 components/                         UI landing, upload, admin, ikon
   admin-connection.tsx              kartu koneksi dan QR di panel admin
   admin-sending-control.tsx         kartu jeda antrean pengiriman
+  contributors.tsx                  kartu kontributor + tautan profil GitHub
   light-ambient-backdrop.tsx        latar Motion untuk seksi terang/gelap
   motion-card.tsx                   masuk + hover kartu dengan Motion
   server-status.tsx                 badge status server di landing
@@ -418,7 +422,10 @@ tests/                              tes Vitest
 docs/                               PRD, arsitektur, desain, riset WhatsApp
 docs/screenshots/landing.png        tangkapan layar landing page
 docs/screenshots/container-scroll.png  tangkapan layar seksi showcase
+docs/screenshots/contributors.png   tangkapan layar bagian kontributor
 public/images/clearclip-scroll-showcase.jpg  foto stok Unsplash (ilustrasi)
+public/images/contributors/rendydevs.jpg  avatar GitHub rendydevs
+public/images/contributors/deepseek-agent.png  mark DeepSeek Agent (bukan logo resmi DeepSeek)
 .agents/skills/                     skill Motion AI Kit (motion, motion-animate, ...)
 .codex/config.toml                  MCP server "motion" untuk agen Codex
 ```
@@ -431,6 +438,7 @@ public/images/clearclip-scroll-showcase.jpg  foto stok Unsplash (ilustrasi)
 - Smooth scroll memakai Lenis lewat `components/smooth-scroll.tsx`, dijalankan dari ticker GSAP dan meneruskan setiap scroll ke `ScrollTrigger.update()`. `scroll-behavior: smooth` bawaan CSS dihapus agar tidak bentrok dengan Lenis; offset anchor mengikuti `scroll-padding-top: 6rem`.
 - Komponen pihak ketiga bergaya shadcn ditempatkan di `components/ui/`. Folder ini dibuat manual; proyek sudah memakai TypeScript, Tailwind CSS v4, alias `@/*`, dan `motion`, jadi belum perlu menjalankan `shadcn init` atau menambah `components.json`. `ContainerScroll` memakai Motion.
 - **Motion AI Kit** (`motion-ai` 14.5.0) terpasang di scope project: skill `/motion` dan turunannya ada di `.agents/skills/`, sedangkan MCP `motion` (`https://mcp.motion.dev`) tercatat di `.codex/config.toml`. Upgrade dengan `npx motion-ai@latest`. Setelah migrasi ke `LazyMotion`, First Load JS landing turun dari 225 kB ke 216 kB dan `/upload` dari 202 kB ke 173 kB.
+- Kontributor ditampilkan di footer (`#kontributor`). Kartu **rendydevs** memakai avatar GitHub dan menautkan ke profil GitHub-nya; kartu **DeepSeek Agent** memakai mark orisinal dan menautkan ke organisasi resmi DeepSeek karena agent ini tidak memiliki akun GitHub pribadi (detail di [CONTRIBUTORS.md](CONTRIBUTORS.md)).
 - Foto di seksi showcase adalah stok Unsplash [`photo-1719948507064-d6ce994516f9`](https://images.unsplash.com/photo-1719948507064-d6ce994516f9), dipotong 1600×1000 dan disimpan lokal di `public/images/`. Foto diberi label “Ilustrasi” karena bukan hasil pemrosesan pengguna.
 - Mode malam meng-override token warna di `app/globals.css` lewat `data-theme="dark"`; permukaan `bg-sand` diberi warna gelap dan semua aksesori lime/sage/cream tetap memakai tinta gelap agar tombol dan highlight terbaca. Preferensi tema diterapkan oleh skrip inline di `app/layout.tsx` sebelum paint.
 - Loader memakai state `data-site-loader`; tanpa JavaScript, aturan `<noscript>` menyembunyikannya agar konten tetap bisa dibaca.

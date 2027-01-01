@@ -2,8 +2,10 @@
 
 # Kontributor
 
-- **rendydevs** — pemilik proyek ClearClip.
-- **DeepSeek Agent** — asisten coding AI yang membantu implementasi fitur, dokumentasi, dan pengujian.
+Kontributor ditampilkan di bagian `#kontributor` pada footer website ClearClip.
+
+- **rendydevs** — pemilik proyek ClearClip. GitHub: [@rendydevs](https://github.com/rendydevs).
+- **DeepSeek Agent** — asisten coding AI yang membantu implementasi fitur, dokumentasi, dan pengujian. GitHub: [DeepSeek](https://github.com/deepseek-ai) (organisasi resmi DeepSeek; agent ini tidak memiliki akun GitHub pribadi).
 
 Avatar di atas adalah mark orisinal untuk identitas kontributor AI ini, bukan logo resmi DeepSeek.
 
