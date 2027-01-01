@@ -12,6 +12,7 @@ import { MotionCard } from "@/components/motion-card";
 import { ProfilePanel } from "@/components/profile-panel";
 import { Reveal } from "@/components/reveal";
 import { SectionLabel } from "@/components/section-label";
+import { ServerStatus } from "@/components/server-status";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { TechnicalBackground } from "@/components/technical-background";
@@ -89,6 +90,10 @@ export default function HomePage() {
                       <ArrowRightIcon className="h-4 w-4 transition-transform duration-300 ease-standard group-hover:translate-x-0.5" />
                     </a>
                   </div>
+                </Reveal>
+
+                <Reveal immediate delay={0.32}>
+                  <ServerStatus />
                 </Reveal>
               </div>
 

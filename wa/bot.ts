@@ -75,6 +75,7 @@ let reconnectTimer: NodeJS.Timeout | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
 let draining = false;
 let stopping = false;
+let connectionActionRunning = false;
 
 const helpCooldown = new Map<string, number>();
 
@@ -607,7 +608,7 @@ async function handleConnectionClosed({
     setState({
       status: "replaced",
       lastError:
-        "Sesi ini diganti perangkat WhatsApp lain. Mulai ulang bot untuk menautkan ulang.",
+        "Sesi ini diganti perangkat WhatsApp lain. Buka panel admin lalu pilih Putuskan tautan & QR baru.",
     });
     console.warn("[wa] koneksi diganti perangkat lain; reconnect dihentikan.");
     return;
@@ -769,6 +770,106 @@ async function startSocket(): Promise<void> {
   });
 }
 
+/**
+ * Soft reconnect: close the current socket without unlinking the saved
+ * session, then open a new socket with the existing credentials.
+ */
+async function restartConnection(): Promise<void> {
+  if (stopping) throw new Error("Bot sedang berhenti.");
+  if (connectionActionRunning) {
+    throw new Error("Aksi koneksi sedang berjalan.");
+  }
+  connectionActionRunning = true;
+  try {
+    reconnectAttempt = 0;
+    clearReconnectTimer();
+    generation += 1;
+    const current = socket;
+    socket = null;
+    setState({
+      status: "reconnecting",
+      qr: null,
+      qrUpdatedAt: null,
+      lastError: null,
+    });
+    try {
+      await current?.destroy();
+    } catch {
+      // ignore
+    }
+    if (authClose) {
+      try {
+        authClose();
+      } catch {
+        // ignore
+      }
+      authClose = null;
+    }
+    await startSocket();
+    console.log("[wa] koneksi WhatsApp dimulai ulang dari panel admin.");
+  } finally {
+    connectionActionRunning = false;
+  }
+}
+
+/**
+ * Hard relink: log out the linked device (best effort), remove the local
+ * session, then start a fresh socket so WhatsApp emits a new QR code.
+ */
+async function resetConnection(): Promise<void> {
+  if (stopping) throw new Error("Bot sedang berhenti.");
+  if (connectionActionRunning) {
+    throw new Error("Aksi koneksi sedang berjalan.");
+  }
+  connectionActionRunning = true;
+  try {
+    reconnectAttempt = 0;
+    clearReconnectTimer();
+    generation += 1;
+    const current = socket;
+    socket = null;
+    if (current) {
+      try {
+        await Promise.race([
+          current.logout(),
+          new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+        ]);
+      } catch (error) {
+        console.warn(
+          `[wa] logout sesi gagal, lanjut hapus sesi lokal: ${errorMessage(error)}`,
+        );
+      }
+    }
+    try {
+      await current?.destroy();
+    } catch {
+      // ignore
+    }
+    if (authClose) {
+      try {
+        authClose();
+      } catch {
+        // ignore
+      }
+      authClose = null;
+    }
+    await removeAuthFiles();
+    setState({
+      status: "waiting_qr",
+      qr: null,
+      qrUpdatedAt: null,
+      selfName: null,
+      selfNumber: null,
+      connectedAt: null,
+      lastError: "Sesi diputuskan dari panel admin. QR baru sedang disiapkan.",
+    });
+    await startSocket();
+    console.log("[wa] sesi WhatsApp diputuskan dari panel admin; QR baru diminta.");
+  } finally {
+    connectionActionRunning = false;
+  }
+}
+
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
@@ -826,7 +927,12 @@ async function main(): Promise<void> {
   });
   store.resetStaleJobs();
 
-  panel = await startPanel({ getState: () => state, store });
+  panel = await startPanel({
+    getState: () => state,
+    store,
+    restartConnection,
+    resetConnection,
+  });
   console.log(`[wa] panel lokal: ${panel.url}`);
   console.log(`[wa] hasil disimpan di: ${config.storageDir}`);
   console.log(

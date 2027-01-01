@@ -63,6 +63,8 @@ const maxVideoDurationSeconds = Math.min(
 );
 
 export const config = {
+  /** Public name shown on the landing page when no WhatsApp account name is available. */
+  serverName: process.env.CLEARCLIP_SERVER_NAME?.trim() || "ClearClip",
   storageDir: path.resolve(
     projectRoot,
     process.env.WA_STORAGE_DIR || "storage/whatsapp",

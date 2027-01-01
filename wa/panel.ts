@@ -10,11 +10,14 @@ import { config } from "./config";
 import { errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import type { BotState } from "./state";
+import { handleConnectionApi, isConnectionApiPath } from "./connection-api";
 import { handleJobsApi } from "./jobs-api";
 
 export interface PanelDeps {
   getState: () => BotState;
   store: JobStore;
+  restartConnection: () => Promise<void>;
+  resetConnection: () => Promise<void>;
 }
 
 export interface PanelHandle {
@@ -531,8 +534,9 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
       url.pathname === "/api/jobs" ||
       url.pathname.startsWith("/api/jobs/") ||
       url.pathname.startsWith("/api/admin/jobs");
-    if (!loopback && !isJobsApi) {
-      // A tunnel only exposes the token-protected jobs API, never the QR panel.
+    const isConnectionApi = isConnectionApiPath(url.pathname);
+    if (!loopback && !isJobsApi && !isConnectionApi) {
+      // A tunnel only exposes the token-protected APIs, never the QR panel.
       sendJson(response, 404, { error: "Tidak ditemukan." });
       return;
     }
@@ -565,6 +569,20 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
         response,
         url,
         store: deps.store,
+      });
+      if (handled) return;
+    }
+
+    if (isConnectionApi) {
+      const handled = await handleConnectionApi({
+        request,
+        response,
+        url,
+        deps: {
+          getState: deps.getState,
+          restartConnection: deps.restartConnection,
+          resetConnection: deps.resetConnection,
+        },
       });
       if (handled) return;
     }

@@ -22,6 +22,8 @@ Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, an
 - Judul di landing page dan halaman upload muncul **per kata saat masuk viewport** memakai GSAP + ScrollTrigger. Teks tetap dirender di server; pengguna dengan `prefers-reduced-motion` langsung melihat judul utuh.
 - Kartu langkah dan kartu TikTok masuk dengan animasi **Motion** (fade, naik, scale) lalu terangkat halus saat hover. Komponen lain yang sebelumnya memakai Framer Motion sudah dimigrasikan ke paket `motion` (`motion/react`).
 - **Lenis** menangani smooth scroll di seluruh halaman. ScrollTrigger tetap tersinkron lewat `gsap.ticker`, anchor link memakai offset sticky header, dan Lenis mematikan smoothing saat `prefers-reduced-motion` aktif.
+- Landing page menampilkan **status server** (Online, Menunggu QR, Menyambung, Gangguan) beserta nama akun/server dari bot. Data diambil dari endpoint publik yang hanya berisi status dan nama, tanpa nomor atau isi chat.
+- Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
 
 Yang belum:
 
@@ -152,8 +154,9 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 |---|---|---|
 | `CLEARCLIP_INTERNAL_TOKEN` | sama dengan token bot | Wajib agar upload bisa diteruskan. |
 | `WA_BOT_URL` | URL HTTPS publik ke bot | Mis. `https://bot.contoh.id`. `127.0.0.1` tidak akan berfungsi di Vercel. |
-| `ADMIN_PANEL_ENABLED` | `false` | Biarkan mati bila admin tidak dipakai di domain publik. |
+| `ADMIN_PANEL_ENABLED` | `false` | Isi `true` bila panel admin ingin dipakai di domain publik. Tanpa ini `/admin` mengembalikan 404. |
 | `ADMIN_TOKEN` | token acak panjang | Hanya perlu bila `ADMIN_PANEL_ENABLED=true`. |
+| `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan di badge status landing page saat nama akun WhatsApp belum diketahui. |
 | `UPLOAD_LIMIT_PER_HOUR_IP`, `UPLOAD_LIMIT_PER_HOUR_PHONE` | opsional | Rate limit in-memory per instance, bukan global. |
 
 `.env.local` tidak ikut ter-commit. Jangan meng-commit token ke repo.
@@ -164,7 +167,9 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 2. Arahkan domain itu ke `http://127.0.0.1:3999` lewat reverse proxy HTTPS atau tunnel. Bot tetap mendengarkan di loopback.
 3. Isi `WA_BOT_URL=https://bot.contoh.id` di Vercel.
 
-Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*` dan `/api/admin/jobs*`, yang semuanya butuh token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` mengatur CORS bila nanti browser memanggil bot langsung; alur sekarang tidak melakukannya karena Next.js yang mem-proxy.
+Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, dan `/api/admin/connection*`, yang semuanya butuh token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` mengatur CORS bila nanti browser memanggil bot langsung; alur sekarang tidak melakukannya karena Next.js yang mem-proxy.
+
+Kalau panel admin perlu dipakai di deployment Vercel, isi `ADMIN_PANEL_ENABLED=true` dan `ADMIN_TOKEN`, lalu redeploy. Panel tetap terlindungi token. Tanpa flag itu, `/admin` sengaja mengembalikan 404.
 
 ### Batasan yang tidak hilang di Vercel
 
@@ -176,8 +181,12 @@ Kalau ingin seluruh alur (video 100 MB, gambar, latar belakang proses, download 
 
 ## Panel admin
 
-- `/admin` memakai token `ADMIN_TOKEN` (minimal 16 karakter) dan `noindex`.
-- Panel mati total secara default. Isi `ADMIN_PANEL_ENABLED=true` untuk membukanya.
+- Buka `/admin` lalu masukkan token dari `ADMIN_TOKEN` (minimal 16 karakter). Halaman ini `noindex`.
+- Panel mati total secara default. Isi `ADMIN_PANEL_ENABLED=true` di `.env.local` atau env Vercel, lalu restart/redeploy. Kalau `/admin` mengembalikan 404, hampir selalu karena flag ini belum `true` di environment yang sedang dipakai.
+- Kartu **Koneksi server** menampilkan status bot (`Terhubung`, `Menunggu QR`, `Menyambung ulang`, `Sesi diganti`, dan lainnya), nama serta nomor bot, waktu tersambung, dan error terakhir.
+- Saat bot membutuhkan QR, kartu menampilkan QR tersebut langsung di panel admin. QR diambil lewat endpoint admin bertoken dan berganti otomatis.
+- **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak menghapus job maupun file.
+- Kalau proses bot mati, panel tidak bisa menghidupkannya dari web; nyalakan lagi proses `npm run wa:bot` di server/VPS. Kartu koneksi akan menampilkan pesan bahwa bot tidak bisa dihubungi.
 - Riwayat menampilkan sumber (web/WhatsApp), jenis media, status, nomor tujuan, durasi, ukuran, dan jumlah bagian.
 - Tombol **Unduh HD** mengunduh master per bagian lewat `/api/admin/jobs/<id>/file?part=N`. Gambar memakai ekstensi JPG/PNG sesuai hasil.
 - **Hapus** menghapus baris job dan seluruh folder input, master, serta preview.
@@ -203,7 +212,9 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 - `ADMIN_PANEL_ENABLED` harus `true` untuk membuka admin dan API admin; tanpa itu responsnya 404. Perbandingan token constant-time, halaman admin `noindex`.
 - `CLEARCLIP_INTERNAL_TOKEN` melindungi API bot. Token ini hanya dipakai server Next.js dan tidak pernah dikirim ke browser. Nilai di bawah 16 karakter ditolak.
 - Panel bot hanya mendengarkan di `127.0.0.1:3999`, menolak header `Host` asing, dan mengirim header keamanan (CSP, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `nosniff`). QR hilang setelah WhatsApp tertaut.
-- Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job bertoken, bukan panel/QR.
+- Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job dan API koneksi bertoken, bukan panel/QR loopback.
+- Endpoint koneksi bot (`/api/admin/connection*`) dilindungi token internal. Di sisi web, semua route admin memeriksa token admin. Aksi reset sesi memutus perangkat tertaut, menghapus file sesi lokal, lalu meminta QR baru; hanya bisa dilakukan pemegang token admin.
+- Endpoint publik `/api/server-status` hanya mengembalikan status koneksi, nama akun/server, dan waktu cek. Nomor bot, QR, dan data chat tidak pernah dikirim ke halaman publik.
 - Upload memakai rate limit in-memory: bawaan 30 per jam per IP dan 10 per jam per nomor. Ini bukan pengganti rate limit persisten.
 - Nama file pengguna tidak dipakai sebagai path. File disimpan di folder ber-ID UUID dengan nama tetap.
 - Perintah FFmpeg dijalankan tanpa shell dan dengan batas waktu.
@@ -232,6 +243,7 @@ Admin:
 |---|---|---|
 | `ADMIN_PANEL_ENABLED` | mati | Harus `true` untuk membuka admin. |
 | `ADMIN_TOKEN` | — | Token login admin, minimal 16 karakter. |
+| `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan untuk badge landing page. |
 
 Batas media:
 
@@ -250,7 +262,7 @@ Bot dan pemrosesan:
 
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
-| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job lewat tunnel. |
+| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job dan koneksi lewat tunnel. |
 | `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin CORS yang diizinkan. |
 | `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. |
 | `WA_TARGET_SIZE_MB` | `15.0` | Target ukuran preview chat. |
@@ -298,10 +310,14 @@ app/
   upload/page.tsx                   form unggah
   admin/page.tsx                    dashboard admin (404 bila mati)
   api/uploads/route.ts              upload → bot
+  api/server-status/route.ts        status publik untuk badge landing
   api/jobs/[id]/route.ts            status job publik (UUID)
   api/admin/jobs/                   riwayat, unduh per bagian, hapus, cleanup
+  api/admin/connection/             status bot, QR, sambung ulang, reset sesi
 components/                         UI landing, upload, admin, ikon
+  admin-connection.tsx              kartu koneksi dan QR di panel admin
   motion-card.tsx                   masuk + hover kartu dengan Motion
+  server-status.tsx                 badge status server di landing
   smooth-scroll.tsx                 Lenis + sinkronisasi GSAP ScrollTrigger
   word-reveal.tsx                   judul per kata dengan GSAP + ScrollTrigger
 lib/
@@ -312,6 +328,7 @@ lib/
 wa/
   bot.ts                            sesi WhatsApp, antrean, pengiriman
   jobs-api.ts                       API internal bot
+  connection-api.ts                 API koneksi bot (token internal)
   panel.ts                          panel lokal + API token
   processor.ts                      pipeline FFmpeg + AI + preview
   image-processor.ts                pipeline gambar sharp

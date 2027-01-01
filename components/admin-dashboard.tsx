@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { cn } from "@/lib/cn";
 import { formatDuration } from "@/lib/whatsapp";
 import { DownloadIcon, TrashIcon } from "@/components/icons";
+import { AdminConnection } from "@/components/admin-connection";
 
 const TOKEN_KEY = "clearclip_admin_token";
 
@@ -381,6 +382,8 @@ export function AdminDashboard() {
           </button>
         </div>
       </div>
+
+      <AdminConnection token={token} />
 
       <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-card border border-rule bg-rule md:grid-cols-4">
         {[
