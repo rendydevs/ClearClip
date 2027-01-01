@@ -21,6 +21,9 @@ const dmMono = DM_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.CLEARCLIP_SITE_URL ?? "https://clearclip.my.id",
+  ),
   title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
   description:
     "ClearClip meningkatkan kualitas video dan gambar dari galeri HP agar lebih jernih saat diunggah ke media sosial seperti Status WhatsApp dan TikTok. Terima master HD lewat WhatsApp; integrasi TikTok segera hadir.",

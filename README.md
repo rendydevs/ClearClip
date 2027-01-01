@@ -166,6 +166,7 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 | `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan `/admin` dan `/api/admin/*` dengan 404; `true` memaksa aktif. |
 | `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan di badge status landing page saat nama akun WhatsApp belum diketahui. |
 | `UPLOAD_LIMIT_PER_HOUR_IP`, `UPLOAD_LIMIT_PER_HOUR_PHONE` | opsional | Rate limit in-memory per instance, bukan global. |
+| `CLEARCLIP_SITE_URL` | `https://clearclip.my.id` | Opsional. URL publik web untuk metadata canonical/Open Graph; isi hanya bila domain utama berubah. |
 
 `.env.local` tidak ikut ter-commit. Jangan meng-commit token ke repo.
 
@@ -180,6 +181,21 @@ Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/
 Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel: nilainya harus URL HTTPS publik ke bot, bukan `http://127.0.0.1:3999`. Di sisi bot, daftarkan host tunnel itu di `WA_PUBLIC_HOSTS`. Setelah env diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
 
 Untuk panel admin di Vercel, isi `ADMIN_TOKEN` minimal 16 karakter di environment **Production**, pastikan `ADMIN_PANEL_ENABLED` tidak diisi `false`, lalu redeploy. File `.env.local` tidak ikut ter-deploy, jadi token harus diisi di dashboard Vercel.
+
+### Domain kustom `clearclip.my.id`
+
+Domain ini dikelola di DomaiNesia dan diarahkan ke deployment produksi Vercel yang sama. Aplikasi memakai `https://clearclip.my.id` sebagai `metadataBase` (bisa diganti lewat `CLEARCLIP_SITE_URL`), dengan canonical `/` dan `/upload`.
+
+1. Buka **Vercel → Project ClearClip → Settings → Domains**, lalu tambahkan `clearclip.my.id` dan `www.clearclip.my.id`. Jadikan `clearclip.my.id` domain utama dan arahkan `www` ke sana. Vercel akan menampilkan instruksi DNS khusus project ini.
+2. Buka **MyDomaiNesia → Domains → clearclip.my.id → DNS Management**, lalu tambahkan record **persis seperti yang ditampilkan Vercel**:
+   - apex `@` → tipe **A** → nilai yang Vercel tampilkan.
+   - `www` → tipe **CNAME** → nilai yang Vercel tampilkan (salin juga titik di akhir bila ada).
+   Hapus record A, AAAA, atau CNAME lain untuk host yang sama. Jangan menyalin alamat dari tutorial lama karena nilai A/CNAME dapat berbeda per project.
+3. Kembali ke **Vercel → Settings → Domains** dan tunggu status domain valid/terhubung. Sertifikat HTTPS diterbitkan otomatis oleh Vercel.
+4. Di mesin bot, tambahkan `https://clearclip.my.id` dan `https://www.clearclip.my.id` ke `CLEARCLIP_ALLOWED_ORIGINS` di `.env.local`, lalu restart bot. `WA_BOT_URL` dan `WA_PUBLIC_HOSTS` tidak berubah karena keduanya menunjuk ke tunnel bot, bukan domain web.
+5. Tidak ada environment Vercel baru yang wajib diisi. `CLEARCLIP_SITE_URL` opsional dan sudah memiliki default domain ini.
+
+Jika DNS dikelola lewat DNS Management DomaiNesia, nameserver domain harus tetap memakai nameserver DomaiNesia yang tampil di tab **Nameserver** (untuk pendaftaran baru dapat berupa `nsx1.domainesia.com` dan `nsx2.domainesia.com`). Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah satu pengelola DNS. Propagasi nameserver bisa memerlukan waktu hingga 24–48 jam.
 
 ### Batasan yang tidak hilang di Vercel
 
@@ -274,7 +290,7 @@ Bot dan pemrosesan:
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
 | `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job dan koneksi lewat tunnel. |
-| `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin web yang boleh melakukan upload langsung ke bot (isi origin Vercel). |
+| `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin web yang boleh melakukan upload langsung ke bot (isi origin Vercel dan domain kustom). |
 | `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. |
 | `WA_TARGET_SIZE_MB` | `15.0` | Target ukuran preview chat. |
 | `WA_HARD_MAX_SIZE_MB` | `15.8` | Batas keras preview. |

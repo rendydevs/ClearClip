@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { CompareSlider } from "@/components/compare-slider";
 import { FootageArtwork } from "@/components/footage-artwork";
 import {
@@ -19,6 +20,10 @@ import { SiteHeader } from "@/components/site-header";
 import { TechnicalBackground } from "@/components/technical-background";
 import { WordReveal } from "@/components/word-reveal";
 import { cn } from "@/lib/cn";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 const SPECS = [
   { label: "Format", value: "Video · JPG · PNG" },

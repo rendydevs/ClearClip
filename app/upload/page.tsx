@@ -11,6 +11,7 @@ export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
   description:
     "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Unggah file asli, masukkan nomor WhatsApp, lalu terima hasil HD lewat WhatsApp. Video panjang dipecah dua bagian setelah persetujuanmu.",
+  alternates: { canonical: "/upload" },
 };
 
 const STEPS = [
