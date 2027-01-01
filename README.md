@@ -33,6 +33,9 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 - Saat halaman dibuka pertama kali, loader **Motion** tiga detik menampilkan logo, progress bar, dan animasi latar sebelum halaman muncul. Scroll dikunci selama loader; pengguna `prefers-reduced-motion` tetap mendapat informasi loading tanpa animasi transform.
 - Latar landing memakai Motion lebih banyak: grid bergerak, bingkai melayang, cincin berputar, orb bercahaya, partikel, tanda plus, dan sapuan cahaya di hero/CTA, ditambah lapisan ambient di seksi Cara Kerja dan Mode Standar.
 - Kartu **Mode Standar** menampilkan persentase yang dihitung naik dengan Motion saat masuk viewport: Kecerahan 68%, Ketajaman 86%, Noise 74%.
+- Seksi **Galeri HP-mu** memakai **Container Scroll Animation** (adaptasi dari [21st.dev/@manuarora700](https://21st.dev/@manuarora700/components/container-scroll-animation)): bingkai foto miring 20° lalu tegak saat seksi masuk layar. Skala 1,05→1 di desktop dan 0,7→0,9 di mobile; `prefers-reduced-motion` mematikan seluruh transform. Komponen memakai `motion/react` yang sudah ada, tanpa menambah `framer-motion` kedua. Tautan **Galeri** tersedia di navigasi header, menu mobile, dan footer.
+
+  ![Seksi Galeri HP-mu dengan Container Scroll Animation](docs/screenshots/container-scroll.png)
 
 Yang belum:
 
@@ -382,8 +385,11 @@ components/                         UI landing, upload, admin, ikon
   motion-card.tsx                   masuk + hover kartu dengan Motion
   server-status.tsx                 badge status server di landing
   site-loader.tsx                   loader Motion tiga detik saat halaman dibuka
+  scroll-showcase.tsx               seksi "Galeri HP-mu" dengan Container Scroll
   smooth-scroll.tsx                 Lenis + sinkronisasi GSAP ScrollTrigger
   theme-toggle.tsx                  tombol mode malam/terang
+  ui/
+    container-scroll-animation.tsx  bingkai 3D scroll-linked (adaptasi 21st.dev)
   upload-tip-toast.tsx              toast tips Status 4 detik saat upload
   word-reveal.tsx                   judul per kata dengan GSAP + ScrollTrigger
 lib/
@@ -409,6 +415,8 @@ scripts/setup-ai-sr.sh              setup AI
 tests/                              tes Vitest
 docs/                               PRD, arsitektur, desain, riset WhatsApp
 docs/screenshots/landing.png        tangkapan layar landing page
+docs/screenshots/container-scroll.png  tangkapan layar seksi showcase
+public/images/clearclip-scroll-showcase.jpg  foto stok Unsplash (ilustrasi)
 ```
 
 ## Keputusan desain
@@ -417,6 +425,8 @@ docs/screenshots/landing.png        tangkapan layar landing page
 - Warna, radius, dan easing diambil dari token `app/globals.css`; komponen tidak memakai hex langsung.
 - Animasi judul memakai GSAP 3 + ScrollTrigger lewat `components/word-reveal.tsx`. Kartu memakai Motion lewat `components/motion-card.tsx`, sementara komponen lain memakai `motion/react`. Tidak ada kata yang disembunyikan secara permanen: sebelum hidrasi dan tanpa JS, judul sudah ada di HTML dan terlihat.
 - Smooth scroll memakai Lenis lewat `components/smooth-scroll.tsx`, dijalankan dari ticker GSAP dan meneruskan setiap scroll ke `ScrollTrigger.update()`. `scroll-behavior: smooth` bawaan CSS dihapus agar tidak bentrok dengan Lenis; offset anchor mengikuti `scroll-padding-top: 6rem`.
+- Komponen pihak ketiga bergaya shadcn ditempatkan di `components/ui/`. Folder ini dibuat manual; proyek sudah memakai TypeScript, Tailwind CSS v4, alias `@/*`, dan `motion`, jadi belum perlu menjalankan `shadcn init` atau menambah `components.json`. `ContainerScroll` memakai `motion/react`.
+- Foto di seksi showcase adalah stok Unsplash [`photo-1719948507064-d6ce994516f9`](https://images.unsplash.com/photo-1719948507064-d6ce994516f9), dipotong 1600×1000 dan disimpan lokal di `public/images/`. Foto diberi label “Ilustrasi” karena bukan hasil pemrosesan pengguna.
 - Mode malam meng-override token warna di `app/globals.css` lewat `data-theme="dark"`; permukaan `bg-sand` diberi warna gelap dan semua aksesori lime/sage/cream tetap memakai tinta gelap agar tombol dan highlight terbaca. Preferensi tema diterapkan oleh skrip inline di `app/layout.tsx` sebelum paint.
 - Loader memakai state `data-site-loader`; tanpa JavaScript, aturan `<noscript>` menyembunyikannya agar konten tetap bisa dibaca.
 - Model AI dan venv tidak di-commit. Arsitektur `SRVGGNetCompact` di `wa/ai/upscale_video.py` mengikuti Real-ESRGAN (BSD-3-Clause).

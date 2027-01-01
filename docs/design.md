@@ -350,8 +350,9 @@ Status badges use pill geometries (`radius: 999px`) with muted text and subtle b
 - **Surface Layer (z-1)**: `0 1px 2px rgba(0,0,0,0.05)` — Interactive schedule tables and active focus buttons (`button.cg-focus-inset`).
 - **Elevated Card (z-3)**: `0 4px 12px rgba(0,0,0,0.15)` — Floating feature callouts and secondary component containers.
 - **Modal Overlay (z-9)**: `0 10px 30px rgba(0,0,0,0.3)` — Interactive popups (`.tf-v1-popup`) and dropdown menus.
+- **Stage Showcase (exception, `--shadow-stage`)**: `0 1px 0 rgba(255,255,255,0.08)`, `0 60px 120px -40px rgba(0,0,0,0.7)`, `0 25px 45px -25px rgba(0,0,0,0.5)` — hanya untuk bingkai `ContainerScroll` di atas permukaan gelap.
 
-Shadows are restrained to maintain a flat, high-precision architectural drafting aesthetic. Elevation is communicated primarily through crisp 1px borders (`#575859`) and stark background color shifts (`#282828` to `#fffffa`) rather than heavy multi-layered drop shadows.
+Shadows are restrained to maintain a flat, high-precision architectural drafting aesthetic. Elevation is communicated primarily through crisp 1px borders (`#575859`) and stark background color shifts (`#282828` to `#fffffa`) rather than heavy multi-layered drop shadows. Pengecualiannya adalah token `--shadow-stage` di `app/globals.css` untuk kedalaman bingkai showcase `ContainerScroll`.
 
 ## 7. Do's and Don'ts
 

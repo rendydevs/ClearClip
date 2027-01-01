@@ -16,6 +16,7 @@ const NAV_LINKS = [
   { href: "#cara-kerja", label: "Cara Kerja" },
   { href: "#mode", label: "Mode Standar" },
   { href: "#demo", label: "Demo" },
+  { href: "#hasil", label: "Galeri" },
 ];
 
 export function SiteHeader() {
@@ -98,7 +99,7 @@ export function SiteHeader() {
 
         <nav
           aria-label="Navigasi utama"
-          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 lg:flex"
+          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-6 lg:flex xl:gap-8"
         >
           {NAV_LINKS.map((link) => (
             <a

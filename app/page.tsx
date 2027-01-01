@@ -13,6 +13,7 @@ import { LightAmbientBackdrop } from "@/components/light-ambient-backdrop";
 import { MotionCard } from "@/components/motion-card";
 import { ProfilePanel } from "@/components/profile-panel";
 import { Reveal } from "@/components/reveal";
+import { ScrollShowcase } from "@/components/scroll-showcase";
 import { SectionLabel } from "@/components/section-label";
 import { ServerStatus } from "@/components/server-status";
 import { SiteFooter } from "@/components/site-footer";
@@ -416,6 +417,8 @@ export default function HomePage() {
           </div>
         </section>
 
+        <ScrollShowcase />
+
         {/* ───────────────────────── TikTok coming soon ───────────────────────── */}
         <section
           id="tiktok"
@@ -505,7 +508,7 @@ export default function HomePage() {
                 <div className="relative grid gap-8 md:grid-cols-12 md:items-end md:gap-10">
                   <div className="md:col-span-8">
                     <p className="font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink/70">
-                      03 / Mulai
+                      04 / Mulai
                     </p>
                     <WordReveal
                       as="h2"

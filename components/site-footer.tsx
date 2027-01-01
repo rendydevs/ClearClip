@@ -4,6 +4,7 @@ const FOOTER_LINKS = [
   { href: "/#cara-kerja", label: "Cara Kerja" },
   { href: "/#mode", label: "Mode Standar" },
   { href: "/#demo", label: "Demo" },
+  { href: "/#hasil", label: "Galeri" },
 ];
 
 export function SiteFooter() {
