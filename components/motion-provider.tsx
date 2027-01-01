@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { MotionConfig } from "framer-motion";
+import { MotionConfig } from "motion/react";
 
 /**
  * Framer Motion's own reduced-motion handling: when the visitor prefers

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, type Transition } from "framer-motion";
+import { motion, type Transition } from "motion/react";
 
 type RevealProps = {
   children: ReactNode;

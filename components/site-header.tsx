@@ -6,7 +6,8 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
+import { useLenis } from "lenis/react";
 import { Logo } from "@/components/brand/logo";
 import { CloseIcon, MenuIcon } from "@/components/icons";
 
@@ -20,6 +21,7 @@ export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const pendingScroll = useRef<number | null>(null);
+  const lenis = useLenis();
 
   useEffect(() => {
     if (!open) return;
@@ -68,7 +70,15 @@ export function SiteHeader() {
 
       pendingScroll.current = window.setTimeout(() => {
         pendingScroll.current = null;
-        document.querySelector(href)?.scrollIntoView({ block: "start" });
+        const target = document.querySelector<HTMLElement>(href);
+        if (target) {
+          if (lenis) {
+            lenis.resize();
+            lenis.scrollTo(target);
+          } else {
+            target.scrollIntoView({ block: "start" });
+          }
+        }
         window.history.pushState(null, "", href);
       }, 330);
     };

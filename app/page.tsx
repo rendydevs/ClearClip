@@ -8,6 +8,7 @@ import {
   SlidersIcon,
   UploadIcon,
 } from "@/components/icons";
+import { MotionCard } from "@/components/motion-card";
 import { ProfilePanel } from "@/components/profile-panel";
 import { Reveal } from "@/components/reveal";
 import { SectionLabel } from "@/components/section-label";
@@ -161,8 +162,10 @@ export default function HomePage() {
 
             <div className="mt-12 grid gap-4 md:grid-cols-12 md:gap-5 lg:mt-16">
               {/* Step 01 */}
-              <Reveal className="md:col-span-7" delay={0.05}>
-                <article className="group flex h-full flex-col rounded-card border border-rule bg-sand p-6 transition-[border-color,box-shadow] duration-300 ease-standard hover:border-ink hover:shadow-hover md:p-8">
+              <MotionCard
+                className="group flex h-full flex-col rounded-card border border-rule bg-sand p-6 transition-[border-color,box-shadow] duration-300 ease-standard hover:border-ink hover:shadow-hover md:col-span-7 md:p-8"
+                delay={0.05}
+              >
                   <div className="flex items-start justify-between gap-4">
                     <span className="inline-flex h-11 w-11 items-center justify-center rounded-btn bg-charcoal text-lime">
                       <UploadIcon className="h-5 w-5" />
@@ -194,12 +197,13 @@ export default function HomePage() {
                       </span>
                     </div>
                   </div>
-                </article>
-              </Reveal>
+              </MotionCard>
 
               {/* Step 02 */}
-              <Reveal className="md:col-span-5" delay={0.1}>
-                <article className="group relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-charcoal p-6 text-cream transition-[border-color,box-shadow] duration-300 ease-standard hover:border-lime hover:shadow-hover md:p-8">
+              <MotionCard
+                className="group relative flex h-full flex-col overflow-hidden rounded-card border border-rule bg-charcoal p-6 text-cream transition-[border-color,box-shadow] duration-300 ease-standard hover:border-lime hover:shadow-hover md:col-span-5 md:p-8"
+                delay={0.1}
+              >
                   <div className="flex items-start justify-between gap-4">
                     <span className="inline-flex h-11 w-11 items-center justify-center rounded-btn bg-lime text-ink">
                       <SlidersIcon className="h-5 w-5" />
@@ -280,12 +284,13 @@ export default function HomePage() {
                       </li>
                     </ul>
                   </div>
-                </article>
-              </Reveal>
+              </MotionCard>
 
               {/* Step 03 */}
-              <Reveal className="md:col-span-12" delay={0.15}>
-                <article className="group grid gap-8 rounded-card border border-rule bg-sand p-6 transition-[border-color,box-shadow] duration-300 ease-standard hover:border-ink hover:shadow-hover md:grid-cols-12 md:items-center md:gap-10 md:p-8">
+              <MotionCard
+                className="group grid gap-8 rounded-card border border-rule bg-sand p-6 transition-[border-color,box-shadow] duration-300 ease-standard hover:border-ink hover:shadow-hover md:col-span-12 md:grid-cols-12 md:items-center md:gap-10 md:p-8"
+                delay={0.15}
+              >
                   <div className="md:col-span-7">
                     <div className="flex items-start justify-between gap-4">
                       <span className="inline-flex h-11 w-11 items-center justify-center rounded-btn bg-charcoal text-lime">
@@ -343,8 +348,7 @@ export default function HomePage() {
                       </figure>
                     </div>
                   </div>
-                </article>
-              </Reveal>
+              </MotionCard>
             </div>
           </div>
         </section>
@@ -403,8 +407,11 @@ export default function HomePage() {
           className="border-b border-rule/40 bg-paper py-8 md:py-12"
         >
           <div className="container-wide">
-            <Reveal>
-              <div className="flex flex-col gap-6 rounded-card border border-rule bg-sand p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
+            <MotionCard
+              as="div"
+              lift={4}
+              className="flex flex-col gap-6 rounded-card border border-rule bg-sand p-6 sm:p-8 md:flex-row md:items-center md:justify-between"
+            >
                 <div className="max-w-[62ch]">
                   <p className="inline-flex items-center gap-3 font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink-soft">
                     <span
@@ -433,8 +440,7 @@ export default function HomePage() {
                 >
                   Coming soon
                 </span>
-              </div>
-            </Reveal>
+            </MotionCard>
           </div>
         </section>
 
