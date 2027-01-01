@@ -240,3 +240,4 @@ docs/                    PRD, arsitektur, desain, riset WhatsApp
 3. Pindahkan job store ke PostgreSQL, tambahkan retensi otomatis dan kuota.
 4. Rapikan alur deploy: Cloud API resmi untuk produksi, worker terpisah, object storage privat.
 5. Tambah observability: log terstruktur, metrik waktu proses, retry pengiriman.
+# ClearClip
