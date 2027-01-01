@@ -26,6 +26,8 @@ const STATUS_SEGMENT_SECONDS = 90;
 const MAX_VIDEO_SECONDS = 180;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+/** Below the ±4.5 MB request-body limit of Vercel Functions. */
+const DIRECT_UPLOAD_THRESHOLD = 3_500_000;
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
 
@@ -47,6 +49,63 @@ function stepFor(phase: Phase, jobStatus: string | null): number {
   if (jobStatus === "ready" || jobStatus === "sending") return 2;
   if (jobStatus === "completed") return 3;
   return 1;
+}
+
+async function submitUpload({
+  file,
+  phone,
+  splitConsent,
+}: {
+  file: File;
+  phone: string;
+  splitConsent: boolean;
+}): Promise<Response> {
+  const buildForm = () => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("phone", phone);
+    form.append("splitConsent", splitConsent ? "true" : "false");
+    return form;
+  };
+
+  if (file.size > DIRECT_UPLOAD_THRESHOLD) {
+    const ticketResponse = await fetch("/api/uploads/ticket", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone }),
+    });
+    if (ticketResponse.ok) {
+      const ticketData = (await ticketResponse.json().catch(() => ({}))) as {
+        ticket?: string;
+        uploadUrl?: string;
+      };
+      if (!ticketData.ticket || !ticketData.uploadUrl) {
+        throw new Error("Respons tiket upload tidak valid.");
+      }
+      const directForm = buildForm();
+      directForm.append("ticket", ticketData.ticket);
+      try {
+        return await fetch(ticketData.uploadUrl, {
+          method: "POST",
+          body: directForm,
+        });
+      } catch {
+        throw new Error(
+          "Upload langsung ke server bot gagal. Pastikan server bot bisa dijangkau lalu coba lagi.",
+        );
+      }
+    }
+    if (ticketResponse.status !== 404) {
+      const ticketError = (await ticketResponse.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      throw new Error(
+        ticketError.error || "Gagal menyiapkan upload langsung.",
+      );
+    }
+  }
+
+  return fetch("/api/uploads", { method: "POST", body: buildForm() });
 }
 
 export function UploadForm() {
@@ -296,20 +355,12 @@ export function UploadForm() {
     setJobStatus(null);
     setStatusMessage("Mengunggah file ke server…");
 
-    const form = new FormData();
-    form.append("file", file);
-    form.append("phone", phone);
-    form.append(
-      "splitConsent",
-      mediaKind === "video" && consentRequired && splitConsent
-        ? "true"
-        : "false",
-    );
-
     try {
-      const response = await fetch("/api/uploads", {
-        method: "POST",
-        body: form,
+      const response = await submitUpload({
+        file,
+        phone,
+        splitConsent:
+          mediaKind === "video" && consentRequired && splitConsent,
       });
       const data = (await response.json().catch(() => ({}))) as {
         jobId?: string;

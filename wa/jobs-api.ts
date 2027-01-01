@@ -16,6 +16,7 @@ import { UserFacingError, errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import { probeVideo } from "./processor";
 import { probeImage } from "./image-processor";
+import { verifyUploadTicket } from "../lib/upload-ticket";
 
 class HttpError extends Error {
   constructor(
@@ -26,6 +27,32 @@ class HttpError extends Error {
     super(message);
     this.name = "HttpError";
   }
+}
+
+const usedUploadTickets = new Map<string, number>();
+
+function consumeUploadTicket(ticket: string, phone: string): void {
+  const secret = config.internalToken;
+  if (!secret) {
+    throw new HttpError(503, "Token API internal bot belum dikonfigurasi.");
+  }
+  const now = Date.now();
+  for (const [nonce, expiresAt] of usedUploadTickets) {
+    if (expiresAt <= now) usedUploadTickets.delete(nonce);
+  }
+  const check = verifyUploadTicket({ ticket, phone, secret, now });
+  if (!check.valid) {
+    throw new HttpError(
+      401,
+      check.reason === "expired"
+        ? "Tiket upload sudah kedaluwarsa. Muat ulang halaman lalu coba lagi."
+        : "Tiket upload tidak valid. Muat ulang halaman lalu coba lagi.",
+    );
+  }
+  if (usedUploadTickets.has(check.nonce)) {
+    throw new HttpError(401, "Tiket upload sudah dipakai.");
+  }
+  usedUploadTickets.set(check.nonce, check.expiresAt);
 }
 
 function sendJson(
@@ -120,10 +147,12 @@ async function handleUpload({
   request,
   response,
   store,
+  direct,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
   store: JobStore;
+  direct: boolean;
 }): Promise<void> {
   const contentType = request.headers["content-type"];
   if (!contentType?.toLowerCase().startsWith("multipart/form-data")) {
@@ -160,6 +189,14 @@ async function handleUpload({
       400,
       "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
     );
+  }
+
+  if (direct) {
+    const ticket = form.get("ticket");
+    if (typeof ticket !== "string" || ticket.length === 0) {
+      throw new HttpError(401, "Tiket upload diperlukan.");
+    }
+    consumeUploadTicket(ticket, phone);
   }
 
   const videoEntry = form.get("file") ?? form.get("video");
@@ -376,12 +413,14 @@ export async function handleJobsApi({
     if (!config.internalToken || config.internalToken.length < 16) {
       throw new HttpError(503, "Token API internal bot belum dikonfigurasi.");
     }
-    if (!isAuthorized(request)) {
+    const isDirectUpload =
+      method === "POST" && pathname === "/api/jobs/direct";
+    if (!isDirectUpload && !isAuthorized(request)) {
       throw new HttpError(401, "Token API internal tidak valid.");
     }
 
-    if (method === "POST" && pathname === "/api/jobs") {
-      await handleUpload({ request, response, store });
+    if (method === "POST" && (pathname === "/api/jobs" || isDirectUpload)) {
+      await handleUpload({ request, response, store, direct: isDirectUpload });
       return true;
     }
 

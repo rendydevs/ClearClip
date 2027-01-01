@@ -25,6 +25,7 @@ Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, an
 - Landing page menampilkan **status server** (Online, Menunggu QR, Menyambung, Gangguan) beserta nama akun/server dari bot. Data diambil dari endpoint publik yang hanya berisi status dan nama, tanpa nomor atau isi chat.
 - Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
 - Saat pengguna menekan tombol upload dengan form valid, muncul toast halus selama 4 detik berisi tips: unggah Status dengan cara **forward/teruskan** agar gambar atau video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah.
+- File di atas 3,5 MB di deployment Vercel tidak dikirim lewat body function Vercel. Browser meminta tiket upload bertanda tangan (berlaku 10 menit, sekali pakai) lalu mengunggah langsung ke server bot di Mac/VPS. File kecil tetap lewat proxy Next.js.
 
 Yang belum:
 
@@ -155,7 +156,7 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 
 | Variabel | Nilai di Vercel | Catatan |
 |---|---|---|
-| `CLEARCLIP_INTERNAL_TOKEN` | sama dengan token bot | Wajib agar upload bisa diteruskan. |
+| `CLEARCLIP_INTERNAL_TOKEN` | sama dengan token bot | Wajib untuk API bot dan menandatangani tiket upload langsung. |
 | `WA_BOT_URL` | URL HTTPS publik ke bot | Mis. `https://bot.contoh.id`. `127.0.0.1` tidak akan berfungsi di Vercel. |
 | `ADMIN_TOKEN` | token acak panjang | Wajib untuk login admin. Bila diisi minimal 16 karakter, panel aktif otomatis. |
 | `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan `/admin` dan `/api/admin/*` dengan 404; `true` memaksa aktif. |
@@ -166,11 +167,11 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 
 ### Mengarahkan Vercel ke bot
 
-1. Jalankan bot di mesin/VPS yang hidup terus, dengan `CLEARCLIP_INTERNAL_TOKEN` yang sama dan `WA_PUBLIC_HOSTS=bot.contoh.id` (persis hostname tunnel/proxy).
+1. Jalankan bot di mesin/VPS yang hidup terus, dengan `CLEARCLIP_INTERNAL_TOKEN` yang sama, `WA_PUBLIC_HOSTS=bot.contoh.id` (persis hostname tunnel/proxy), dan `CLEARCLIP_ALLOWED_ORIGINS=https://domain-vercel-anda` untuk upload langsung dari browser.
 2. Arahkan domain itu ke `http://127.0.0.1:3999` lewat reverse proxy HTTPS atau tunnel. Bot tetap mendengarkan di loopback.
 3. Isi `WA_BOT_URL=https://bot.contoh.id` di Vercel.
 
-Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, dan `/api/admin/connection*`, yang semuanya butuh token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` mengatur CORS bila nanti browser memanggil bot langsung; alur sekarang tidak melakukannya karena Next.js yang mem-proxy.
+Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, dan `/api/admin/connection*`. Sebagian besar route bot butuh token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
 
 Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel: nilainya harus URL HTTPS publik ke bot, bukan `http://127.0.0.1:3999`. Di sisi bot, daftarkan host tunnel itu di `WA_PUBLIC_HOSTS`. Setelah env diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
 
@@ -178,11 +179,11 @@ Untuk panel admin di Vercel, isi `ADMIN_TOKEN` minimal 16 karakter di environmen
 
 ### Batasan yang tidak hilang di Vercel
 
-- **Batas body request.** Vercel Functions membatasi body request sekitar 4,5 MB. Upload di atas itu akan gagal di Vercel sebelum sampai ke bot, walaupun bot mengizinkan 100 MB. Batas waktu fungsi juga bisa memotong upload besar.
+- **Upload kecil lewat proxy.** File sampai 3,5 MB masih lewat `/api/uploads` di Vercel. File lebih besar memakai jalur langsung bertiket ke bot, jadi batas body function Vercel tidak berlaku untuk file besar. Kalau `WA_BOT_URL` belum publik atau origin Vercel belum masuk `CLEARCLIP_ALLOWED_ORIGINS`, upload besar akan gagal dengan pesan yang menjelaskan penyebabnya.
 - **Unduhan admin lewat proxy.** File besar diunduh lewat route Next.js yang meneruskan dari bot; di Vercel ini ikut terkena batas ukuran dan durasi fungsi.
-- **Bot harus tetap hidup.** Kalau tunnel/VPS mati, API upload mengembalikan 503 dengan pesan bahwa server pemroses tidak bisa dihubungi.
+- **Bot harus tetap hidup.** Kalau Mac/tunnel mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
 
-Kalau ingin seluruh alur (video 100 MB, gambar, latar belakang proses, download admin) berjalan penuh, letakkan Next.js dan bot di host yang sama (VPS dengan systemd/Docker, atau platform yang mendukung proses latar dan disk persisten). Alternatif jangka panjang: upload langsung ke object storage/VPS, worker terpisah, lalu Cloud API resmi. Kode sekarang belum melakukan itu.
+Untuk jangka panjang, pertimbangkan bot di VPS yang selalu hidup dan tunnel bernama, atau Cloud API resmi dengan object storage. Untuk sementara, web di Vercel + tunnel bot ke Mac sudah memisahkan web dari komputer yang bisa mati.
 
 ## Panel admin
 
@@ -269,7 +270,7 @@ Bot dan pemrosesan:
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
 | `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job dan koneksi lewat tunnel. |
-| `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin CORS yang diizinkan. |
+| `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin web yang boleh melakukan upload langsung ke bot (isi origin Vercel). |
 | `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. |
 | `WA_TARGET_SIZE_MB` | `15.0` | Target ukuran preview chat. |
 | `WA_HARD_MAX_SIZE_MB` | `15.8` | Batas keras preview. |
@@ -306,7 +307,7 @@ npm run lint
 npm run build
 ```
 
-Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption bagian dan klasifikasi gambar), job store (termasuk media gambar, split, persetujuan), rate limiter, dan auth admin (termasuk auto-aktif lewat token serta 404 saat panel dimatikan). Total 36 tes.
+Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption bagian dan klasifikasi gambar), job store (termasuk media gambar, split, persetujuan), rate limiter, tiket upload bertanda tangan, dan auth admin (termasuk auto-aktif lewat token serta 404 saat panel dimatikan). Total 40 tes.
 
 ## Struktur
 
@@ -316,6 +317,7 @@ app/
   upload/page.tsx                   form unggah
   admin/page.tsx                    dashboard admin (404 bila mati)
   api/uploads/route.ts              upload → bot
+  api/uploads/ticket/route.ts       tiket upload langsung untuk file besar
   api/server-status/route.ts        status publik untuk badge landing
   api/jobs/[id]/route.ts            status job publik (UUID)
   api/admin/jobs/                   riwayat, unduh per bagian, hapus, cleanup
@@ -332,6 +334,8 @@ lib/
   bot-api.ts                        klien server → bot
   admin-auth.ts                     gate admin + verifikasi token
   rate-limit.ts                     limiter upload
+  upload-limits.ts                  kuota upload bersama (proxy + tiket)
+  upload-ticket.ts                  tiket upload HMAC sekali pakai
 wa/
   bot.ts                            sesi WhatsApp, antrean, pengiriman
   jobs-api.ts                       API internal bot

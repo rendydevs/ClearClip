@@ -548,6 +548,7 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
     ) {
       response.setHeader("Access-Control-Allow-Origin", origin);
       response.setHeader("Vary", "Origin");
+      response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       response.setHeader(
         "Access-Control-Allow-Headers",
         "content-type, x-clearclip-token",

@@ -5,7 +5,11 @@ import {
   jsonError,
   relayJson,
 } from "@/lib/bot-api";
-import { RateLimiter } from "@/lib/rate-limit";
+import {
+  requestIp,
+  uploadIpLimiter,
+  uploadPhoneLimiter,
+} from "@/lib/upload-limits";
 import { classifyMedia, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 
 export const runtime = "nodejs";
@@ -16,25 +20,11 @@ function limitFromEnv(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
-const ipLimiter = new RateLimiter(
-  limitFromEnv("UPLOAD_LIMIT_PER_HOUR_IP", 30),
-  60 * 60 * 1000,
-);
-const phoneLimiter = new RateLimiter(
-  limitFromEnv("UPLOAD_LIMIT_PER_HOUR_PHONE", 10),
-  60 * 60 * 1000,
-);
-
 export async function POST(request: Request): Promise<Response> {
   try {
-    const forwarded = request.headers.get("x-forwarded-for");
-    const ip = (
-      forwarded?.split(",")[0] ??
-      request.headers.get("x-real-ip") ??
-      "local"
-    ).trim();
+    const ip = requestIp(request);
 
-    const ipQuota = ipLimiter.consume(ip);
+    const ipQuota = uploadIpLimiter.consume(ip);
     if (!ipQuota.allowed) {
       return jsonError(
         429,
@@ -97,7 +87,7 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const phoneQuota = phoneLimiter.consume(phone);
+    const phoneQuota = uploadPhoneLimiter.consume(phone);
     if (!phoneQuota.allowed) {
       return jsonError(
         429,
