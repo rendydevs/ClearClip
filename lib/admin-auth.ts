@@ -6,9 +6,17 @@ function equalSecret(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** Admin panel is disabled unless explicitly enabled in the environment. */
+/**
+ * Admin routes are enabled when explicitly turned on, or automatically when
+ * ADMIN_TOKEN is configured (the token still protects every admin API).
+ * ADMIN_PANEL_ENABLED=false hides the panel again with a 404.
+ */
 export function isAdminPanelEnabled(): boolean {
-  return process.env.ADMIN_PANEL_ENABLED === "true";
+  const flag = process.env.ADMIN_PANEL_ENABLED?.trim().toLowerCase();
+  if (flag === "true") return true;
+  if (flag === "false") return false;
+  const token = process.env.ADMIN_TOKEN;
+  return Boolean(token && token.length >= 16);
 }
 
 /**

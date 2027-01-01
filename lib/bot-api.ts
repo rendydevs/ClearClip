@@ -9,6 +9,21 @@ export function botBaseUrl(): string {
   return (process.env.WA_BOT_URL || "http://127.0.0.1:3999").replace(/\/$/, "");
 }
 
+/** Host-only bot target for admin diagnostics; never includes credentials. */
+export function botTargetHost(): string {
+  const base = botBaseUrl();
+  try {
+    return new URL(base).host;
+  } catch {
+    return base;
+  }
+}
+
+/** Admin-only error message that names the configured bot target. */
+export function adminBotUnavailableMessage(): string {
+  return `Server bot WhatsApp tidak bisa dihubungi dari web (target: ${botTargetHost()}). Pastikan proses bot berjalan dan WA_BOT_URL dapat dijangkau dari deployment.`;
+}
+
 /** Server-to-server request to the local bot control API. Never expose the token. */
 export async function botRequest(
   path: string,

@@ -17,13 +17,14 @@ Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, an
 - Pipeline gambar dengan `sharp`: auto-orient, resize ke sisi terpanjang 1080–1920, sharpen ringan, lalu JPEG kualitas 93 atau PNG bila gambar punya transparansi.
 - Pengiriman lewat sesi WhatsApp Web/QR: master HD sebagai dokumen, lalu preview di chat yang sama. Video dua bagian dikirim berurutan dengan label “Bagian 1 dari 2”.
 - Job store SQLite, file tersimpan di `storage/whatsapp/`, bisa dihapus lewat admin.
-- Panel admin **mati secara default**. Tanpa `ADMIN_PANEL_ENABLED=true`, `/admin` dan semua `/api/admin/*` mengembalikan 404, termasuk saat memakai token yang benar.
+- Panel admin aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikan `/admin` dan `/api/admin/*` dengan 404; set `true` untuk memaksa aktif.
 - Halaman TikTok hanya menampilkan pemberitahuan “segera hadir”. Belum ada pemrosesan video TikTok.
 - Judul di landing page dan halaman upload muncul **per kata saat masuk viewport** memakai GSAP + ScrollTrigger. Teks tetap dirender di server; pengguna dengan `prefers-reduced-motion` langsung melihat judul utuh.
 - Kartu langkah dan kartu TikTok masuk dengan animasi **Motion** (fade, naik, scale) lalu terangkat halus saat hover. Komponen lain yang sebelumnya memakai Framer Motion sudah dimigrasikan ke paket `motion` (`motion/react`).
 - **Lenis** menangani smooth scroll di seluruh halaman. ScrollTrigger tetap tersinkron lewat `gsap.ticker`, anchor link memakai offset sticky header, dan Lenis mematikan smoothing saat `prefers-reduced-motion` aktif.
 - Landing page menampilkan **status server** (Online, Menunggu QR, Menyambung, Gangguan) beserta nama akun/server dari bot. Data diambil dari endpoint publik yang hanya berisi status dan nama, tanpa nomor atau isi chat.
 - Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
+- Saat pengguna menekan tombol upload dengan form valid, muncul toast halus selama 4 detik berisi tips: unggah Status dengan cara **forward/teruskan** agar gambar atau video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah.
 
 Yang belum:
 
@@ -94,7 +95,7 @@ npm run wa:bot
 npm run dev
 ```
 
-Untuk membuka admin di lokal, isi `ADMIN_PANEL_ENABLED=true` di `.env.local`. Contoh di `.env.example` sengaja `false`.
+Di lokal, panel admin aktif otomatis bila `ADMIN_TOKEN` terisi (`.env.local` di mesin ini juga mengisi `ADMIN_PANEL_ENABLED=true`). Set `ADMIN_PANEL_ENABLED=false` bila ingin menyembunyikannya.
 
 | Apa | URL |
 |---|---|
@@ -117,6 +118,8 @@ Token admin ada di `.env.local` (`ADMIN_TOKEN`). Token hanya diketik di halaman 
    - video: dokumen `ClearClip-HD-xxxx.mp4` atau `ClearClip-HD-xxxx-1.mp4` dan `-2.mp4`, lalu video preview;
    - gambar: dokumen JPG/PNG, lalu gambar preview.
 6. Untuk Status, unduh dokumen HD, simpan ke galeri, lalu unggah dari galeri.
+
+Saat tombol upload ditekan dengan form yang valid, muncul toast di bawah layar selama 4 detik: unggah Status dengan cara **forward atau teruskan** agar gambar/video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah. Toast bisa ditutup lebih awal dan hilang otomatis.
 
 Video yang dikirim lewat chat bot tetap dibatasi 90 detik; video lebih panjang dan gambar harus lewat halaman web. Admin bisa menghapus job beserta seluruh filenya.
 
@@ -154,8 +157,8 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 |---|---|---|
 | `CLEARCLIP_INTERNAL_TOKEN` | sama dengan token bot | Wajib agar upload bisa diteruskan. |
 | `WA_BOT_URL` | URL HTTPS publik ke bot | Mis. `https://bot.contoh.id`. `127.0.0.1` tidak akan berfungsi di Vercel. |
-| `ADMIN_PANEL_ENABLED` | `false` | Isi `true` bila panel admin ingin dipakai di domain publik. Tanpa ini `/admin` mengembalikan 404. |
-| `ADMIN_TOKEN` | token acak panjang | Hanya perlu bila `ADMIN_PANEL_ENABLED=true`. |
+| `ADMIN_TOKEN` | token acak panjang | Wajib untuk login admin. Bila diisi minimal 16 karakter, panel aktif otomatis. |
+| `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan `/admin` dan `/api/admin/*` dengan 404; `true` memaksa aktif. |
 | `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan di badge status landing page saat nama akun WhatsApp belum diketahui. |
 | `UPLOAD_LIMIT_PER_HOUR_IP`, `UPLOAD_LIMIT_PER_HOUR_PHONE` | opsional | Rate limit in-memory per instance, bukan global. |
 
@@ -169,7 +172,9 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 
 Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, dan `/api/admin/connection*`, yang semuanya butuh token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` mengatur CORS bila nanti browser memanggil bot langsung; alur sekarang tidak melakukannya karena Next.js yang mem-proxy.
 
-Kalau panel admin perlu dipakai di deployment Vercel, isi `ADMIN_PANEL_ENABLED=true` dan `ADMIN_TOKEN`, lalu redeploy. Panel tetap terlindungi token. Tanpa flag itu, `/admin` sengaja mengembalikan 404.
+Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel: nilainya harus URL HTTPS publik ke bot, bukan `http://127.0.0.1:3999`. Di sisi bot, daftarkan host tunnel itu di `WA_PUBLIC_HOSTS`. Setelah env diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
+
+Untuk panel admin di Vercel, isi `ADMIN_TOKEN` minimal 16 karakter di environment **Production**, pastikan `ADMIN_PANEL_ENABLED` tidak diisi `false`, lalu redeploy. File `.env.local` tidak ikut ter-deploy, jadi token harus diisi di dashboard Vercel.
 
 ### Batasan yang tidak hilang di Vercel
 
@@ -182,7 +187,8 @@ Kalau ingin seluruh alur (video 100 MB, gambar, latar belakang proses, download 
 ## Panel admin
 
 - Buka `/admin` lalu masukkan token dari `ADMIN_TOKEN` (minimal 16 karakter). Halaman ini `noindex`.
-- Panel mati total secara default. Isi `ADMIN_PANEL_ENABLED=true` di `.env.local` atau env Vercel, lalu restart/redeploy. Kalau `/admin` mengembalikan 404, hampir selalu karena flag ini belum `true` di environment yang sedang dipakai.
+- Panel aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikannya (404), atau `true` untuk memaksa aktif. Di Vercel, isi token di environment Production lalu redeploy.
+- Kalau `/admin` mengembalikan 404, periksa apakah `ADMIN_PANEL_ENABLED` diisi `false` atau `ADMIN_TOKEN` belum ada di environment yang sedang dipakai.
 - Kartu **Koneksi server** menampilkan status bot (`Terhubung`, `Menunggu QR`, `Menyambung ulang`, `Sesi diganti`, dan lainnya), nama serta nomor bot, waktu tersambung, dan error terakhir.
 - Saat bot membutuhkan QR, kartu menampilkan QR tersebut langsung di panel admin. QR diambil lewat endpoint admin bertoken dan berganti otomatis.
 - **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak menghapus job maupun file.
@@ -209,7 +215,7 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 
 ## Keamanan
 
-- `ADMIN_PANEL_ENABLED` harus `true` untuk membuka admin dan API admin; tanpa itu responsnya 404. Perbandingan token constant-time, halaman admin `noindex`.
+- Panel admin aktif bila `ADMIN_TOKEN` (min. 16 karakter) terisi, kecuali `ADMIN_PANEL_ENABLED=false`. Tanpa token, API admin fail-closed dengan 503. Perbandingan token constant-time, halaman admin `noindex`.
 - `CLEARCLIP_INTERNAL_TOKEN` melindungi API bot. Token ini hanya dipakai server Next.js dan tidak pernah dikirim ke browser. Nilai di bawah 16 karakter ditolak.
 - Panel bot hanya mendengarkan di `127.0.0.1:3999`, menolak header `Host` asing, dan mengirim header keamanan (CSP, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `nosniff`). QR hilang setelah WhatsApp tertaut.
 - Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job dan API koneksi bertoken, bukan panel/QR loopback.
@@ -241,8 +247,8 @@ Admin:
 
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
-| `ADMIN_PANEL_ENABLED` | mati | Harus `true` untuk membuka admin. |
-| `ADMIN_TOKEN` | — | Token login admin, minimal 16 karakter. |
+| `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan admin (404), `true` memaksa aktif. |
+| `ADMIN_TOKEN` | — | Token login admin, minimal 16 karakter; mengaktifkan admin otomatis. |
 | `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan untuk badge landing page. |
 
 Batas media:
@@ -300,7 +306,7 @@ npm run lint
 npm run build
 ```
 
-Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption bagian dan klasifikasi gambar), job store (termasuk media gambar, split, persetujuan), rate limiter, dan auth admin (termasuk 404 saat panel dimatikan). Total 34 tes.
+Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption bagian dan klasifikasi gambar), job store (termasuk media gambar, split, persetujuan), rate limiter, dan auth admin (termasuk auto-aktif lewat token serta 404 saat panel dimatikan). Total 36 tes.
 
 ## Struktur
 
@@ -319,6 +325,7 @@ components/                         UI landing, upload, admin, ikon
   motion-card.tsx                   masuk + hover kartu dengan Motion
   server-status.tsx                 badge status server di landing
   smooth-scroll.tsx                 Lenis + sinkronisasi GSAP ScrollTrigger
+  upload-tip-toast.tsx              toast tips Status 4 detik saat upload
   word-reveal.tsx                   judul per kata dengan GSAP + ScrollTrigger
 lib/
   whatsapp.ts                       nomor, JID, caption, klasifikasi media

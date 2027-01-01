@@ -20,6 +20,7 @@ import {
   FilmIcon,
   UploadIcon,
 } from "@/components/icons";
+import { UploadTipToast } from "@/components/upload-tip-toast";
 
 const STATUS_SEGMENT_SECONDS = 90;
 const MAX_VIDEO_SECONDS = 180;
@@ -67,6 +68,8 @@ export function UploadForm() {
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const tipTimerRef = useRef<number | null>(null);
+  const [tipVisible, setTipVisible] = useState(false);
 
   const normalizedPhone = normalizeWhatsAppPhone(phone);
   const mediaKind = file ? classifyMedia(file.type, file.name) : null;
@@ -95,8 +98,30 @@ export function UploadForm() {
   useEffect(() => {
     return () => {
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      if (tipTimerRef.current !== null) {
+        window.clearTimeout(tipTimerRef.current);
+      }
     };
   }, []);
+
+  function hideUploadTip() {
+    if (tipTimerRef.current !== null) {
+      window.clearTimeout(tipTimerRef.current);
+      tipTimerRef.current = null;
+    }
+    setTipVisible(false);
+  }
+
+  function showUploadTip() {
+    if (tipTimerRef.current !== null) {
+      window.clearTimeout(tipTimerRef.current);
+    }
+    setTipVisible(true);
+    tipTimerRef.current = window.setTimeout(() => {
+      tipTimerRef.current = null;
+      setTipVisible(false);
+    }, 4000);
+  }
 
   useEffect(() => {
     if (phase !== "processing" || !jobId) return;
@@ -162,6 +187,7 @@ export function UploadForm() {
   }
 
   function resetForm() {
+    hideUploadTip();
     releasePreview();
     setFile(null);
     setPreviewUrl(null);
@@ -264,6 +290,7 @@ export function UploadForm() {
       return;
     }
 
+    showUploadTip();
     setPhase("uploading");
     setError(null);
     setJobStatus(null);
@@ -319,7 +346,8 @@ export function UploadForm() {
 
   if (phase === "done") {
     return (
-      <div className="rounded-card border border-rule bg-sand p-6 md:p-8">
+      <>
+        <div className="rounded-card border border-rule bg-sand p-6 md:p-8">
         <div className="flex h-11 w-11 items-center justify-center rounded-btn bg-charcoal text-lime">
           <CheckIcon className="h-5 w-5" />
         </div>
@@ -364,17 +392,20 @@ export function UploadForm() {
           Unggah media lain
           <ArrowRightIcon className="h-4 w-4" />
         </button>
-      </div>
+        </div>
+        <UploadTipToast visible={tipVisible} onClose={hideUploadTip} />
+      </>
     );
   }
 
   const activeStep = stepFor(phase, jobStatus);
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="rounded-card border border-rule bg-sand p-5 sm:p-7 md:p-8"
-    >
+    <>
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-card border border-rule bg-sand p-5 sm:p-7 md:p-8"
+      >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink-soft">
@@ -639,6 +670,8 @@ export function UploadForm() {
         chat yang sama. Video lebih dari 90 detik dikirim per bagian setelah
         kamu menyetujui pemecahannya.
       </p>
-    </form>
+      </form>
+      <UploadTipToast visible={tipVisible} onClose={hideUploadTip} />
+    </>
   );
 }
