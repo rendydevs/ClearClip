@@ -1,0 +1,173 @@
+"use client";
+
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Logo } from "@/components/brand/logo";
+import { CloseIcon, MenuIcon } from "@/components/icons";
+
+const NAV_LINKS = [
+  { href: "#cara-kerja", label: "Cara Kerja" },
+  { href: "#mode", label: "Mode Standar" },
+  { href: "#demo", label: "Demo" },
+];
+
+export function SiteHeader() {
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const pendingScroll = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setOpen(false);
+    };
+
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingScroll.current !== null) {
+        window.clearTimeout(pendingScroll.current);
+      }
+    };
+  }, []);
+
+  /**
+   * The menu is closed with an exit animation. Let that finish before
+   * scrolling so the browser's smooth scroll is not cancelled halfway.
+   */
+  const handleMobileNavigate =
+    (href: string) => (event: ReactMouseEvent<HTMLAnchorElement>) => {
+      event.preventDefault();
+      setOpen(false);
+
+      if (pendingScroll.current !== null) {
+        window.clearTimeout(pendingScroll.current);
+      }
+
+      pendingScroll.current = window.setTimeout(() => {
+        pendingScroll.current = null;
+        document.querySelector(href)?.scrollIntoView({ block: "start" });
+        window.history.pushState(null, "", href);
+      }, 330);
+    };
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-cream/10 bg-charcoal text-cream">
+      <div className="container-wide relative flex h-[72px] items-center justify-between gap-3">
+        <a
+          href="#top"
+          aria-label="ClearClip — kembali ke atas"
+          className="rounded-btn focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+          onClick={() => setOpen(false)}
+        >
+          <Logo />
+        </a>
+
+        <nav
+          aria-label="Navigasi utama"
+          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 lg:flex"
+        >
+          {NAV_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="inline-flex min-h-11 items-center font-mono text-xs uppercase tracking-[0.12em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <a
+            href="/upload"
+            onClick={() => setOpen(false)}
+            className="inline-flex h-10 items-center justify-center rounded-pill bg-lime px-4 text-xs font-semibold tracking-[-0.01em] text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px sm:px-5"
+          >
+            Unggah Video
+          </a>
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls="mobile-menu"
+            aria-label={open ? "Tutup menu" : "Buka menu"}
+            onClick={() => setOpen((value) => !value)}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-btn border border-cream/20 text-cream transition-colors duration-300 ease-standard hover:border-lime hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime lg:hidden"
+          >
+            {open ? (
+              <CloseIcon className="h-5 w-5" />
+            ) : (
+              <MenuIcon className="h-5 w-5" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id="mobile-menu"
+            key="mobile-menu"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{
+              duration: 0.3,
+              ease: [0.4, 0, 0.2, 1],
+            }}
+            className="absolute inset-x-0 top-full overflow-hidden border-y border-cream/10 bg-charcoal shadow-modal lg:hidden"
+          >
+            <nav
+              aria-label="Navigasi mobile"
+              className="container-wide flex flex-col pb-6 pt-2"
+            >
+              {NAV_LINKS.map((link, index) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={handleMobileNavigate(link.href)}
+                  className="flex min-h-[52px] items-center justify-between border-b border-cream/10 font-mono text-xs uppercase tracking-[0.14em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+                >
+                  {link.label}
+                  <span className="font-mono text-[10px] text-lime">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                </a>
+              ))}
+              <a
+                href="/upload"
+                onClick={() => setOpen(false)}
+                className="mt-5 inline-flex h-12 items-center justify-center rounded-btn bg-lime px-5 text-sm font-semibold text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px"
+              >
+                Unggah Video
+              </a>
+            </nav>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </header>
+  );
+}

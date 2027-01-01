@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildMasterCaption,
+  buildPreviewCaption,
+  computeVideoBitrateKbps,
+  extensionForVideo,
+  formatDuration,
+  isAllowedSender,
+  isDirectChatJid,
+  isVideoLike,
+  normalizeJid,
+  normalizePhone,
+  normalizeWhatsAppPhone,
+  phoneToJid,
+  senderNumber,
+} from "../lib/whatsapp";
+
+describe("computeVideoBitrateKbps", () => {
+  it("fits a 60 second video with audio into 15 MB", () => {
+    // 15 MB = 120 Mb; 120000 kb / 60 s = 2000 kbps total.
+    // (2000 - 128) * 0.97 = 1815.84 kbps
+    expect(
+      computeVideoBitrateKbps({
+        durationSeconds: 60,
+        targetBytes: 15_000_000,
+        audioKbps: 128,
+        maxKbps: 8000,
+        minKbps: 600,
+      }),
+    ).toBe(1815);
+  });
+
+  it("uses the full audio budget only when the video has audio", () => {
+    expect(
+      computeVideoBitrateKbps({
+        durationSeconds: 60,
+        targetBytes: 15_000_000,
+        audioKbps: 0,
+        maxKbps: 8000,
+        minKbps: 600,
+      }),
+    ).toBe(1940);
+  });
+
+  it("caps short clips at the configured maximum bitrate", () => {
+    expect(
+      computeVideoBitrateKbps({
+        durationSeconds: 10,
+        targetBytes: 15_000_000,
+        audioKbps: 128,
+        maxKbps: 8000,
+        minKbps: 600,
+      }),
+    ).toBe(8000);
+  });
+
+  it("keeps at least the minimum bitrate", () => {
+    expect(
+      computeVideoBitrateKbps({
+        durationSeconds: 60,
+        targetBytes: 1_000_000,
+        audioKbps: 128,
+        maxKbps: 8000,
+        minKbps: 600,
+      }),
+    ).toBe(600);
+  });
+});
+
+describe("WhatsApp identifiers", () => {
+  it("strips device suffixes and formatting", () => {
+    expect(senderNumber("628123456789:12@s.whatsapp.net")).toBe(
+      "628123456789",
+    );
+    expect(normalizeJid("628123456789:12@s.whatsapp.net")).toBe(
+      "628123456789@s.whatsapp.net",
+    );
+    expect(normalizePhone("+62 812-3456-789")).toBe("628123456789");
+  });
+
+  it("identifies direct chats and ignores groups/broadcasts", () => {
+    expect(isDirectChatJid("628123456789@s.whatsapp.net")).toBe(true);
+    expect(isDirectChatJid("abc123@lid")).toBe(true);
+    expect(isDirectChatJid("12345@g.us")).toBe(false);
+    expect(isDirectChatJid("status@broadcast")).toBe(false);
+  });
+
+  it("supports an optional sender allowlist", () => {
+    expect(isAllowedSender("628123456789@s.whatsapp.net", [])).toBe(true);
+    expect(
+      isAllowedSender("628123456789@s.whatsapp.net", ["628123456789"]),
+    ).toBe(true);
+    expect(
+      isAllowedSender("628123456789@s.whatsapp.net", ["+62 812-3456-789"]),
+    ).toBe(true);
+    expect(
+      isAllowedSender("628111111111@s.whatsapp.net", ["628123456789"]),
+    ).toBe(false);
+  });
+});
+
+describe("video metadata helpers", () => {
+  it("formats durations as mm:ss", () => {
+    expect(formatDuration(0)).toBe("00:00");
+    expect(formatDuration(59.9)).toBe("00:59");
+    expect(formatDuration(65)).toBe("01:05");
+    expect(formatDuration(Number.NaN)).toBe("00:00");
+  });
+
+  it("detects video mime types and file extensions", () => {
+    expect(isVideoLike("video/mp4", null)).toBe(true);
+    expect(isVideoLike("application/octet-stream", "clip.MP4")).toBe(true);
+    expect(isVideoLike("application/octet-stream", "clip.mov")).toBe(true);
+    expect(isVideoLike("application/pdf", "notes.pdf")).toBe(false);
+    expect(isVideoLike("image/jpeg", "photo.jpg")).toBe(false);
+  });
+
+  it("picks a safe extension for the stored input file", () => {
+    expect(extensionForVideo("video/mp4", "a.mp4")).toBe(".mp4");
+    expect(extensionForVideo("video/quicktime", "a.bin")).toBe(".mov");
+    expect(extensionForVideo("video/3gpp", null)).toBe(".3gp");
+    expect(extensionForVideo("application/octet-stream", "clip.mkv")).toBe(
+      ".mkv",
+    );
+  });
+
+  it("builds Indonesian captions for the preview and HD master", () => {
+    const preview = buildPreviewCaption(24);
+    expect(preview).toContain("dokumen");
+    expect(preview).toContain("00:24");
+    expect(preview).toContain("1080×1920");
+
+    const master = buildMasterCaption(24);
+    expect(master).toContain("File HD");
+    expect(master).toContain("Status WhatsApp");
+    expect(master).toContain("00:24");
+  });
+
+  it("normalizes Indonesian WhatsApp numbers typed on the web form", () => {
+    expect(normalizeWhatsAppPhone("0812-3456-789")).toBe("628123456789");
+    expect(normalizeWhatsAppPhone("+62 812 3456 789")).toBe("628123456789");
+    expect(normalizeWhatsAppPhone("628123456789")).toBe("628123456789");
+    expect(normalizeWhatsAppPhone("123")).toBeNull();
+    expect(normalizeWhatsAppPhone("abc")).toBeNull();
+    expect(phoneToJid("628123456789")).toBe("628123456789@s.whatsapp.net");
+  });
+});

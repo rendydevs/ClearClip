@@ -1,0 +1,136 @@
+export const HELP_TEXT = [
+  "Halo! Kirim video (MP4/MOV/3GP, maks. 60 detik) sebagai video atau dokumen.",
+  "ClearClip akan memprosesnya agar lebih jernih, lalu mengirim hasilnya ke chat ini.",
+].join("\n");
+
+export const ACK_TEXT =
+  "Video diterima. Sedang diproses agar lebih jernih. Hasilnya akan dikirim di chat ini.";
+
+export function normalizePhone(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+/**
+ * Accepts `0812...`, `+62 812...`, or `62812...` and returns digits only.
+ * Numbers beginning with 0 are treated as Indonesian numbers.
+ */
+export function normalizeWhatsAppPhone(value: string): string | null {
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+  if (!/^[1-9]\d{7,14}$/.test(digits)) return null;
+  return digits;
+}
+
+export function phoneToJid(phone: string): string {
+  return `${phone}@s.whatsapp.net`;
+}
+
+/** "628123:4@s.whatsapp.net" -> "628123" */
+export function senderNumber(jid: string): string {
+  const [user] = jid.split("@");
+  return user.split(":")[0] ?? "";
+}
+
+/** Removes a device suffix, if any: "628123:4@s.whatsapp.net" -> "628123@s.whatsapp.net" */
+export function normalizeJid(jid: string): string {
+  const [user, server] = jid.split("@");
+  const bareUser = user.split(":")[0] ?? user;
+  return server ? `${bareUser}@${server}` : bareUser;
+}
+
+export function isDirectChatJid(jid: string): boolean {
+  return /@(s\.whatsapp\.net|lid|c\.us)$/i.test(jid);
+}
+
+export function isAllowedSender(jid: string, allowlist: string[]): boolean {
+  if (allowlist.length === 0) return true;
+
+  const normalized = normalizeJid(jid);
+  const digits = normalizePhone(senderNumber(jid));
+
+  return allowlist.some((entry) => {
+    const trimmed = entry.trim();
+    if (!trimmed) return false;
+    if (normalizeJid(trimmed) === normalized) return true;
+    return normalizePhone(trimmed) === digits && digits.length > 0;
+  });
+}
+
+export function formatDuration(seconds: number): string {
+  const safe =
+    Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const minutes = Math.floor(safe / 60);
+  const remainder = safe % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+/**
+ * Fits a two-pass H.264 video bitrate into a byte budget.
+ * Sizes are decimal MB because WhatsApp/Meta limits are stated in MB.
+ */
+export function computeVideoBitrateKbps({
+  durationSeconds,
+  targetBytes,
+  audioKbps,
+  maxKbps,
+  minKbps,
+  overheadFactor = 0.97,
+}: {
+  durationSeconds: number;
+  targetBytes: number;
+  audioKbps: number;
+  maxKbps: number;
+  minKbps: number;
+  overheadFactor?: number;
+}): number {
+  const duration = Math.max(1, durationSeconds);
+  const totalKbps = (targetBytes * 8) / 1000 / duration;
+  const available = Math.max(
+    0,
+    (totalKbps - Math.max(0, audioKbps)) * overheadFactor,
+  );
+  if (!Number.isFinite(available)) return minKbps;
+  return Math.max(minKbps, Math.min(maxKbps, Math.floor(available)));
+}
+
+export function isVideoLike(
+  mimeType?: string | null,
+  fileName?: string | null,
+): boolean {
+  const mime = (mimeType ?? "").toLowerCase();
+  if (mime.startsWith("video/")) return true;
+  return /\.(mp4|m4v|mov|3gp|webm|mkv)$/i.test(fileName ?? "");
+}
+
+export function extensionForVideo(
+  mimeType?: string | null,
+  fileName?: string | null,
+): string {
+  const mime = (mimeType ?? "").toLowerCase();
+  const name = (fileName ?? "").toLowerCase();
+
+  if (mime.includes("quicktime") || name.endsWith(".mov")) return ".mov";
+  if (mime.includes("3gpp") || name.endsWith(".3gp")) return ".3gp";
+  if (mime.includes("webm") || name.endsWith(".webm")) return ".webm";
+  if (mime.includes("matroska") || name.endsWith(".mkv")) return ".mkv";
+  return ".mp4";
+}
+
+/** Caption for the smaller chat video that is easy to forward. */
+export function buildPreviewCaption(durationSeconds: number): string {
+  return [
+    "Selesai. Video kamu sudah diproses.",
+    "Versi ini bisa langsung ditonton atau di-forward ke Status.",
+    "File HD dikirim sebagai dokumen setelah ini — unduh & simpan ke galeri.",
+    `${formatDuration(durationSeconds)} · 1080×1920`,
+  ].join("\n");
+}
+
+/** Caption for the high-bitrate master delivered as a WhatsApp document. */
+export function buildMasterCaption(durationSeconds: number): string {
+  return [
+    "File HD ClearClip — kualitas master.",
+    `${formatDuration(durationSeconds)} · 1080×1920 · H.264`,
+    "Unduh, simpan ke galeri, lalu unggah ke Status WhatsApp.",
+  ].join("\n");
+}

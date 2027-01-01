@@ -1,0 +1,106 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { JobStore } from "../wa/job-store";
+
+const BASE_JOB = {
+  id: "job-1",
+  messageId: "chat-1|message-1",
+  chatJid: "628111111111@s.whatsapp.net",
+  senderJid: "628111111111@s.whatsapp.net",
+  senderName: "Tester",
+  mimeType: "video/mp4",
+};
+
+describe("JobStore", () => {
+  let directory: string;
+  let store: JobStore;
+
+  beforeEach(() => {
+    directory = mkdtempSync(path.join(os.tmpdir(), "clearclip-jobs-"));
+    store = new JobStore(path.join(directory, "jobs.sqlite"));
+  });
+
+  afterEach(() => {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("deduplicates message ids and moves a job through its lifecycle", () => {
+    expect(store.createReceivingJob(BASE_JOB)).toBe(true);
+    expect(
+      store.createReceivingJob({ ...BASE_JOB, id: "job-2" }),
+    ).toBe(false);
+    expect(store.listRecent(10)).toHaveLength(1);
+
+    store.markQueued("job-1", "jobs/job-1/input.mp4", "video/mp4", 1000, 12.5);
+    const claimed = store.claimNextQueued();
+    expect(claimed?.id).toBe("job-1");
+    expect(claimed?.status).toBe("processing");
+    expect(claimed?.attempts).toBe(1);
+    expect(store.claimNextQueued()).toBeNull();
+
+    store.markReady("job-1", "jobs/job-1/enhanced.mp4", 2000, 12.4);
+    const sending = store.claimNextReady();
+    expect(sending?.status).toBe("sending");
+    expect(sending?.outputPath).toBe("jobs/job-1/enhanced.mp4");
+    expect(store.claimNextReady()).toBeNull();
+
+    store.markCompleted("job-1");
+    const finished = store.getJob("job-1");
+    expect(finished?.status).toBe("completed");
+    expect(finished?.outputBytes).toBe(2000);
+    expect(finished?.error).toBeNull();
+  });
+
+  it("recovers interrupted jobs on startup", () => {
+    store.createReceivingJob(BASE_JOB);
+    store.createReceivingJob({
+      ...BASE_JOB,
+      id: "job-2",
+      messageId: "chat-1|message-2",
+    });
+    store.markQueued("job-1", "jobs/job-1/input.mp4", "video/mp4", 1000, 10);
+    expect(store.claimNextQueued()?.status).toBe("processing");
+
+    store.resetStaleJobs();
+
+    expect(store.getJob("job-1")?.status).toBe("queued");
+    expect(store.getJob("job-2")?.status).toBe("failed");
+    expect(store.getJob("job-2")?.error).toContain("mengunduh");
+  });
+
+  it("keeps the latest error message when a job fails", () => {
+    store.createReceivingJob(BASE_JOB);
+    store.markFailed("job-1", "x".repeat(1500));
+    const job = store.getJob("job-1");
+    expect(job?.status).toBe("failed");
+    expect(job?.error).toHaveLength(1000);
+  });
+
+  it("stores web metadata, the send path, and can delete a job", () => {
+    store.createReceivingJob({
+      ...BASE_JOB,
+      id: "job-web",
+      messageId: "web:job-web",
+      source: "web",
+      originalName: "liburan.mp4",
+    });
+    store.markQueued("job-web", "jobs/job-web/input.mp4", "video/mp4", 1234, 9);
+    store.markReady(
+      "job-web",
+      "jobs/job-web/enhanced.mp4",
+      9000,
+      9,
+      "jobs/job-web/chat.mp4",
+    );
+    const ready = store.getJob("job-web");
+    expect(ready?.source).toBe("web");
+    expect(ready?.originalName).toBe("liburan.mp4");
+    expect(ready?.sendPath).toBe("jobs/job-web/chat.mp4");
+    expect(store.deleteJob("job-web")).toBe(true);
+    expect(store.getJob("job-web")).toBeNull();
+    expect(store.deleteJob("job-web")).toBe(false);
+  });
+});

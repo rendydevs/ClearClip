@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+/*
+ * ClearClip design tokens — docs/design.md (Congrue-inspired system).
+ * Display font: Perfektta (commercial, by Displaay). It is not bundled here;
+ * when a licensed copy is available the stack picks it up first, otherwise
+ * headings fall back to Instrument Sans.
+ */
+
+@theme inline {
+  --font-display: "Perfektta", var(--font-instrument), ui-sans-serif, system-ui,
+    sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+}
+
+@theme {
+  --color-lime: #d8ff8f;
+  --color-orange: #f46d2f;
+  --color-sage: #b9d5c3;
+
+  --color-paper: #ffffff;
+  --color-ink: #282828;
+  --color-ink-soft: #403e34;
+  --color-muted: #636366;
+  --color-cream: #fffffa;
+  --color-sand: #f1eee7;
+
+  --color-charcoal: #282828;
+  --color-void: #13110d;
+  --color-graphite: #222221;
+  --color-rule: #575859;
+  --color-rule-soft: #9e9e9e;
+
+  --radius-btn: 5px;
+  --radius-card: 6px;
+  --radius-frame: 50px;
+  --radius-pill: 999px;
+
+  --shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.15);
+  --shadow-modal: 0 10px 30px rgba(0, 0, 0, 0.3);
+
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-drop: cubic-bezier(0.16, 0.9, 0.2, 1);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 6rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--color-lime);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+
+  a,
+  button,
+  [role="slider"] {
+    touch-action: manipulation;
+  }
+}
+
+@layer components {
+  .container-wide {
+    width: 100%;
+    max-width: 1100px;
+    margin-inline: auto;
+    padding-inline: clamp(20px, 4.5vw, 32px);
+  }
+}
+
+@layer utilities {
+  .grain-overlay {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
