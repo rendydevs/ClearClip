@@ -14,6 +14,7 @@ import { SectionLabel } from "@/components/section-label";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { TechnicalBackground } from "@/components/technical-background";
+import { WordReveal } from "@/components/word-reveal";
 import { cn } from "@/lib/cn";
 
 const SPECS = [
@@ -48,13 +49,18 @@ export default function HomePage() {
                   </p>
                 </Reveal>
 
-                <Reveal immediate delay={0.08}>
-                  <h1 className="mt-6 text-balance font-display text-[clamp(2.5rem,6.4vw,5.375rem)] font-normal leading-[1.02] tracking-[-0.025em] text-cream">
-                    Video buram,{" "}
-                    <br />
-                    jadi <span className="text-lime">jernih.</span>
-                  </h1>
-                </Reveal>
+                <WordReveal
+                  as="h1"
+                  delay={0.1}
+                  className="mt-6 text-balance font-display text-[clamp(2.5rem,6.4vw,5.375rem)] font-normal leading-[1.02] tracking-[-0.025em] text-cream"
+                  lines={[
+                    [{ text: "Video buram," }],
+                    [
+                      { text: "jadi " },
+                      { text: "jernih.", className: "text-lime" },
+                    ],
+                  ]}
+                />
 
                 <Reveal immediate delay={0.16}>
                   <p className="mt-6 max-w-[47ch] text-base leading-[1.65] text-sand/80 sm:text-[17px]">
@@ -132,14 +138,19 @@ export default function HomePage() {
               <Reveal>
                 <SectionLabel index="01">Cara Kerja</SectionLabel>
               </Reveal>
-              <Reveal delay={0.06}>
-                <h2 className="mt-5 text-balance font-display text-[clamp(2.1rem,4.4vw,3.4rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink">
-                  Dari galeri ke hasil yang{" "}
-                  <span className="whitespace-nowrap bg-lime px-1.5">
-                    lebih jernih.
-                  </span>
-                </h2>
-              </Reveal>
+              <WordReveal
+                as="h2"
+                className="mt-5 text-balance font-display text-[clamp(2.1rem,4.4vw,3.4rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink"
+                lines={[
+                  [
+                    { text: "Dari galeri ke hasil yang " },
+                    {
+                      text: "lebih jernih.",
+                      className: "whitespace-nowrap bg-lime px-1.5",
+                    },
+                  ],
+                ]}
+              />
               <Reveal delay={0.12}>
                 <p className="mt-5 max-w-[58ch] text-base leading-[1.65] text-ink-soft">
                   Alurnya sengaja dibuat pendek. Tidak ada timeline, tidak ada
@@ -161,9 +172,11 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  <h3 className="mt-8 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
-                    Pilih video atau gambar.
-                  </h3>
+                  <WordReveal
+                    as="h3"
+                    className="mt-8 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-ink"
+                    lines={[[{ text: "Pilih video atau gambar." }]]}
+                  />
                   <p className="mt-3 max-w-[42ch] text-[15px] leading-[1.65] text-ink-soft">
                     Ambil video MP4/MOV atau gambar JPG/PNG dari galeri HP.
                     Video sampai 90 detik diproses utuh; video 90–180 detik
@@ -196,9 +209,11 @@ export default function HomePage() {
                     </span>
                   </div>
 
-                  <h3 className="mt-8 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-cream">
-                    Biarkan AI bekerja.
-                  </h3>
+                  <WordReveal
+                    as="h3"
+                    className="mt-8 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-cream"
+                    lines={[[{ text: "Biarkan AI bekerja." }]]}
+                  />
                   <p className="mt-3 max-w-[38ch] text-[15px] leading-[1.65] text-cream/75">
                     Video low-res bisa memakai Real-ESRGAN 4×; sumber HD dan
                     gambar memakai restorasi ringan, kecerahan, ketajaman, dan
@@ -281,9 +296,11 @@ export default function HomePage() {
                       </span>
                     </div>
 
-                    <h3 className="mt-7 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
-                      Bandingkan, lalu simpan.
-                    </h3>
+                    <WordReveal
+                      as="h3"
+                      className="mt-7 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-ink"
+                      lines={[[{ text: "Bandingkan, lalu simpan." }]]}
+                    />
                     <p className="mt-3 max-w-[52ch] text-[15px] leading-[1.65] text-ink-soft">
                       Hasil dikirim lewat WhatsApp sebagai dokumen HD plus
                       preview, jadi file master tetap utuh. Untuk video dua
@@ -342,13 +359,14 @@ export default function HomePage() {
               <Reveal>
                 <SectionLabel index="02">Mode Standar</SectionLabel>
               </Reveal>
-              <Reveal delay={0.06}>
-                <h2 className="mt-5 font-display text-[clamp(2.1rem,4.2vw,3.25rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink">
-                  Satu mode.{" "}
-                  <br />
-                  Tiga penyesuaian.
-                </h2>
-              </Reveal>
+              <WordReveal
+                as="h2"
+                className="mt-5 font-display text-[clamp(2.1rem,4.2vw,3.25rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink"
+                lines={[
+                  [{ text: "Satu mode." }],
+                  [{ text: "Tiga penyesuaian." }],
+                ]}
+              />
               <Reveal delay={0.12}>
                 <p className="mt-5 max-w-[46ch] text-base leading-[1.65] text-ink-soft">
                   Tidak ada preset bertumpuk atau slider manual. Setiap video
@@ -397,9 +415,11 @@ export default function HomePage() {
                     </span>
                     TikTok / Sistem terpisah
                   </p>
-                  <h2 className="mt-4 font-display text-[clamp(1.7rem,3vw,2.4rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
-                    Fitur video TikTok belum aktif.
-                  </h2>
+                  <WordReveal
+                    as="h2"
+                    className="mt-4 font-display text-[clamp(1.7rem,3vw,2.4rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink"
+                    lines={[[{ text: "Fitur video TikTok belum aktif." }]]}
+                  />
                   <p className="mt-3 text-[15px] leading-[1.65] text-ink-soft">
                     Kebutuhan dan alur TikTok berbeda dari Status WhatsApp, jadi
                     sedang kami siapkan sebagai sistem tersendiri. Sementara
@@ -465,9 +485,13 @@ export default function HomePage() {
                     <p className="font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink/70">
                       03 / Mulai
                     </p>
-                    <h2 className="mt-5 max-w-[15ch] font-display text-[clamp(2.2rem,5vw,4rem)] font-normal leading-[1.03] tracking-[-0.025em] text-ink">
-                      Media lama layak terlihat jernih lagi.
-                    </h2>
+                    <WordReveal
+                      as="h2"
+                      className="mt-5 max-w-[15ch] font-display text-[clamp(2.2rem,5vw,4rem)] font-normal leading-[1.03] tracking-[-0.025em] text-ink"
+                      lines={[
+                        [{ text: "Media lama layak terlihat jernih lagi." }],
+                      ]}
+                    />
                     <p className="mt-5 max-w-[50ch] text-[15px] leading-[1.65] text-ink-soft">
                       Pakai video atau gambar yang sudah ada di galerimu.
                       ClearClip merapikan detail yang hilang karena kompresi,

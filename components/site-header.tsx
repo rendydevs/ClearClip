@@ -104,9 +104,10 @@ export function SiteHeader() {
           <a
             href="/upload"
             onClick={() => setOpen(false)}
-            className="inline-flex h-10 items-center justify-center rounded-pill bg-lime px-4 text-xs font-semibold tracking-[-0.01em] text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px sm:px-5"
+            className="inline-flex h-10 items-center justify-center whitespace-nowrap rounded-pill bg-lime px-4 text-xs font-semibold tracking-[-0.01em] text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px sm:px-5"
           >
-            Unggah Video / Gambar
+            <span className="sm:hidden">Unggah</span>
+            <span className="hidden sm:inline">Unggah Video / Gambar</span>
           </a>
           <button
             ref={toggleRef}

@@ -19,6 +19,7 @@ Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, an
 - Job store SQLite, file tersimpan di `storage/whatsapp/`, bisa dihapus lewat admin.
 - Panel admin **mati secara default**. Tanpa `ADMIN_PANEL_ENABLED=true`, `/admin` dan semua `/api/admin/*` mengembalikan 404, termasuk saat memakai token yang benar.
 - Halaman TikTok hanya menampilkan pemberitahuan “segera hadir”. Belum ada pemrosesan video TikTok.
+- Judul di landing page dan halaman upload muncul **per kata saat masuk viewport** memakai GSAP + ScrollTrigger. Teks tetap dirender di server; pengguna dengan `prefers-reduced-motion` langsung melihat judul utuh.
 
 Yang belum:
 
@@ -298,6 +299,7 @@ app/
   api/jobs/[id]/route.ts            status job publik (UUID)
   api/admin/jobs/                   riwayat, unduh per bagian, hapus, cleanup
 components/                         UI landing, upload, admin, ikon
+  word-reveal.tsx                   judul per kata dengan GSAP + ScrollTrigger
 lib/
   whatsapp.ts                       nomor, JID, caption, klasifikasi media
   bot-api.ts                        klien server → bot
@@ -321,6 +323,7 @@ docs/screenshots/landing.png        tangkapan layar landing page
 
 - Font display di design system adalah Perfektta (komersial, tidak dibundel). Stack memakai `"Perfektta"` lebih dulu lalu jatuh ke Instrument Sans; DM Mono untuk data teknis.
 - Warna, radius, dan easing diambil dari token `app/globals.css`; komponen tidak memakai hex langsung.
+- Animasi judul memakai GSAP 3 + ScrollTrigger lewat `components/word-reveal.tsx`; Framer Motion tetap dipakai untuk reveal kartu dan latar. Tidak ada kata yang disembunyikan secara permanen: sebelum hidrasi dan tanpa JS, judul sudah ada di HTML dan terlihat.
 - Model AI dan venv tidak di-commit. Arsitektur `SRVGGNetCompact` di `wa/ai/upscale_video.py` mengikuti Real-ESRGAN (BSD-3-Clause).
 - PostgreSQL dan Vercel ada di rancangan awal ([docs/PRD.md](docs/PRD.md), [docs/architecture.md](docs/architecture.md)), tetapi prototipe ini memakai SQLite dan proses bot terpisah agar bisa diuji di satu mesin. Keputusan alur web + bot tertaut tercatat di [docs/whatsapp-video-research.md](docs/whatsapp-video-research.md).
 

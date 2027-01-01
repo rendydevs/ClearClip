@@ -4,6 +4,7 @@ import { Logo } from "@/components/brand/logo";
 import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
 import { SiteFooter } from "@/components/site-footer";
 import { UploadForm } from "@/components/upload-form";
+import { WordReveal } from "@/components/word-reveal";
 
 export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
@@ -64,10 +65,17 @@ export default function UploadPage() {
                 />
                  Unggah Video &amp; Gambar / Kirim ke WhatsApp
               </p>
-              <h1 className="mt-6 max-w-[15ch] text-balance font-display text-[clamp(2.4rem,5.5vw,4.5rem)] font-normal leading-[1.03] tracking-[-0.025em] text-cream">
-                Media buram, jadi{" "}
-                <span className="text-lime">jernih.</span>
-              </h1>
+              <WordReveal
+                as="h1"
+                delay={0.08}
+                className="mt-6 max-w-[15ch] text-balance font-display text-[clamp(2.4rem,5.5vw,4.5rem)] font-normal leading-[1.03] tracking-[-0.025em] text-cream"
+                lines={[
+                  [
+                    { text: "Media buram, jadi " },
+                    { text: "jernih.", className: "text-lime" },
+                  ],
+                ]}
+              />
               <p className="mt-5 max-w-[52ch] text-base leading-[1.65] text-sand/80">
                  Pilih video atau gambar dari perangkatmu, masukkan nomor
                  WhatsApp tujuan, lalu biarkan server ClearClip memproses dan
