@@ -166,7 +166,7 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 | `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan `/admin` dan `/api/admin/*` dengan 404; `true` memaksa aktif. |
 | `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan di badge status landing page saat nama akun WhatsApp belum diketahui. |
 | `UPLOAD_LIMIT_PER_HOUR_IP`, `UPLOAD_LIMIT_PER_HOUR_PHONE` | opsional | Rate limit in-memory per instance, bukan global. |
-| `CLEARCLIP_SITE_URL` | `https://clearclip.my.id` | Opsional. URL publik web untuk metadata canonical/Open Graph; isi hanya bila domain utama berubah. |
+| `CLEARCLIP_SITE_URL` | `https://www.clearclip.my.id` | Opsional. URL publik web untuk metadata canonical/Open Graph; isi hanya bila domain utama berubah. |
 
 `.env.local` tidak ikut ter-commit. Jangan meng-commit token ke repo.
 
@@ -184,18 +184,17 @@ Untuk panel admin di Vercel, isi `ADMIN_TOKEN` minimal 16 karakter di environmen
 
 ### Domain kustom `clearclip.my.id`
 
-Domain ini dikelola di DomaiNesia dan diarahkan ke deployment produksi Vercel yang sama. Aplikasi memakai `https://clearclip.my.id` sebagai `metadataBase` (bisa diganti lewat `CLEARCLIP_SITE_URL`), dengan canonical `/` dan `/upload`.
+Domain ini dikelola di DomaiNesia dan diarahkan ke deployment produksi Vercel yang sama. Aplikasi memakai `https://www.clearclip.my.id` sebagai `metadataBase` (bisa diganti lewat `CLEARCLIP_SITE_URL`), dengan canonical `/` dan `/upload`.
 
-1. Buka **Vercel → Project ClearClip → Settings → Domains**, lalu tambahkan `clearclip.my.id` dan `www.clearclip.my.id`. Jadikan `clearclip.my.id` domain utama dan arahkan `www` ke sana. Vercel akan menampilkan instruksi DNS khusus project ini.
-2. Buka **MyDomaiNesia → Domains → clearclip.my.id → DNS Management**, lalu tambahkan record **persis seperti yang ditampilkan Vercel**:
-   - apex `@` → tipe **A** → nilai yang Vercel tampilkan.
-   - `www` → tipe **CNAME** → nilai yang Vercel tampilkan (salin juga titik di akhir bila ada).
-   Hapus record A, AAAA, atau CNAME lain untuk host yang sama. Jangan menyalin alamat dari tutorial lama karena nilai A/CNAME dapat berbeda per project.
+1. Buka **Vercel → Project ClearClip → Settings → Domains**, lalu tambahkan `clearclip.my.id` dan `www.clearclip.my.id`. Gunakan `www.clearclip.my.id` sebagai domain utama; arahkan `clearclip.my.id` ke `www` lewat **Edit → Redirect to**. Ini mengikuti rekomendasi Vercel dan membuat canonical aplikasi konsisten.
+2. Pilih **salah satu** cara mengelola DNS:
+   - **A. Nameserver Vercel (paling sedikit langkah untuk domain baru).** Di Vercel, buka domain `clearclip.my.id` → tab **Vercel DNS** → **Set Up Vercel DNS**, lalu salin nameserver yang ditampilkan (biasanya `ns1.vercel-dns.com` dan `ns2.vercel-dns.com`). Di **MyDomaiNesia → Domains → clearclip.my.id → Nameserver**, pilih **Use Custom Nameservers**, masukkan nameserver dari Vercel, lalu klik **Change Nameservers**. Vercel akan mengurus record A/CNAME dan sertifikat HTTPS. Jangan menambahkan record A/CNAME di DNS Management DomaiNesia untuk cara ini.
+   - **B. Record DNS di DomaiNesia.** Di Vercel, buka domain tersebut dan salin record A untuk apex serta CNAME untuk `www`. Di **MyDomaiNesia → Domains → clearclip.my.id → DNS Management**, tambahkan record **persis seperti yang ditampilkan Vercel** (`@` → **A** dan `www` → **CNAME**, sertakan titik di akhir bila ada). Hapus record A, AAAA, atau CNAME lain untuk host yang sama. Nameserver tetap memakai nameserver DomaiNesia yang tampil di tab **Nameserver**. Jangan menyalin IP/CNAME dari tutorial lama karena nilainya dapat berbeda per project.
 3. Kembali ke **Vercel → Settings → Domains** dan tunggu status domain valid/terhubung. Sertifikat HTTPS diterbitkan otomatis oleh Vercel.
 4. Di mesin bot, tambahkan `https://clearclip.my.id` dan `https://www.clearclip.my.id` ke `CLEARCLIP_ALLOWED_ORIGINS` di `.env.local`, lalu restart bot. `WA_BOT_URL` dan `WA_PUBLIC_HOSTS` tidak berubah karena keduanya menunjuk ke tunnel bot, bukan domain web.
 5. Tidak ada environment Vercel baru yang wajib diisi. `CLEARCLIP_SITE_URL` opsional dan sudah memiliki default domain ini.
 
-Jika DNS dikelola lewat DNS Management DomaiNesia, nameserver domain harus tetap memakai nameserver DomaiNesia yang tampil di tab **Nameserver** (untuk pendaftaran baru dapat berupa `nsx1.domainesia.com` dan `nsx2.domainesia.com`). Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah satu pengelola DNS. Propagasi nameserver bisa memerlukan waktu hingga 24–48 jam.
+Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah satu pengelola DNS. Propagasi nameserver bisa memerlukan waktu hingga 24–48 jam. Untuk domain yang baru didaftarkan, jika `dig NS clearclip.my.id` masih `NXDOMAIN` setelah nameserver diatur, tunggu beberapa jam lalu hubungi support DomaiNesia.
 
 ### Batasan yang tidak hilang di Vercel
 

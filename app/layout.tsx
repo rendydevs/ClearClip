@@ -22,7 +22,7 @@ const dmMono = DM_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.CLEARCLIP_SITE_URL ?? "https://clearclip.my.id",
+    process.env.CLEARCLIP_SITE_URL ?? "https://www.clearclip.my.id",
   ),
   title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
   description:
