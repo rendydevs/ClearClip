@@ -10,7 +10,7 @@ import { WordReveal } from "@/components/word-reveal";
 export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
   description:
-    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Unggah file asli, masukkan nomor WhatsApp, lalu terima hasil HD lewat WhatsApp. Video panjang dipecah dua bagian setelah persetujuanmu.",
+    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Format JPG, PNG, WebP, dan HEIC didukung. Unggah file asli, masukkan nomor WhatsApp, lalu terima hasil HD lewat WhatsApp.",
   alternates: { canonical: "/upload" },
 };
 

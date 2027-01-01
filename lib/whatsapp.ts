@@ -102,6 +102,15 @@ export function isVideoLike(
   return /\.(mp4|m4v|mov|3gp|webm|mkv)$/i.test(fileName ?? "");
 }
 
+export function isHeicLike(
+  mimeType?: string | null,
+  fileName?: string | null,
+): boolean {
+  const mime = (mimeType ?? "").toLowerCase();
+  if (mime === "image/heic" || mime === "image/heif") return true;
+  return /\.(heic|heif)$/i.test(fileName ?? "");
+}
+
 export function isImageLike(
   mimeType?: string | null,
   fileName?: string | null,
@@ -110,6 +119,7 @@ export function isImageLike(
   if (mime === "image/jpeg" || mime === "image/jpg" || mime === "image/png" || mime === "image/webp") {
     return true;
   }
+  if (isHeicLike(mimeType, fileName)) return true;
   return /\.(jpe?g|png|webp)$/i.test(fileName ?? "");
 }
 
@@ -144,8 +154,14 @@ export function extensionForImage(
 ): string {
   const mime = (mimeType ?? "").toLowerCase();
   const name = (fileName ?? "").toLowerCase();
-  if (mime === "image/png" || name.endsWith(".png")) return ".png";
-  if (mime === "image/webp" || name.endsWith(".webp")) return ".webp";
+  if (mime === "image/png") return ".png";
+  if (mime === "image/webp") return ".webp";
+  if (mime === "image/heic") return ".heic";
+  if (mime === "image/heif") return ".heif";
+  if (name.endsWith(".png")) return ".png";
+  if (name.endsWith(".webp")) return ".webp";
+  if (name.endsWith(".heic")) return ".heic";
+  if (name.endsWith(".heif")) return ".heif";
   return ".jpg";
 }
 

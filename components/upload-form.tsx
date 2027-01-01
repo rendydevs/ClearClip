@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import {
   classifyMedia,
   formatDuration,
+  isHeicLike,
   normalizeWhatsAppPhone,
 } from "@/lib/whatsapp";
 import {
@@ -132,6 +133,7 @@ export function UploadForm() {
 
   const normalizedPhone = normalizeWhatsAppPhone(phone);
   const mediaKind = file ? classifyMedia(file.type, file.name) : null;
+  const heicPreview = file ? isHeicLike(file.type, file.name) : false;
   const busy = phase === "uploading" || phase === "processing";
   const durationTooLong =
     mediaKind === "video" &&
@@ -287,7 +289,7 @@ export function UploadForm() {
       setPreviewUrl(null);
       setDuration(null);
       setError(
-        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP, HEIC).",
       );
       return;
     }
@@ -497,7 +499,7 @@ export function UploadForm() {
               id="upload-video"
               name="file"
               type="file"
-              accept="video/mp4,video/quicktime,video/3gpp,video/webm,image/jpeg,image/png,image/webp,.mp4,.mov,.3gp,.webm,.mkv,.jpg,.jpeg,.png,.webp"
+              accept="video/mp4,video/quicktime,video/3gpp,video/webm,image/jpeg,image/png,image/webp,image/heic,image/heif,.mp4,.mov,.3gp,.webm,.mkv,.jpg,.jpeg,.png,.webp,.heic,.heif"
               onChange={handleFileChange}
               disabled={busy}
               className="sr-only"
@@ -506,12 +508,27 @@ export function UploadForm() {
             {file && previewUrl ? (
               <div className="p-3 sm:p-4">
                 {mediaKind === "image" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={previewUrl}
-                    alt="Pratinjau gambar yang akan diproses"
-                    className="mx-auto max-h-[420px] w-full rounded-btn bg-void object-contain"
-                  />
+                  heicPreview ? (
+                    <div className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-btn bg-void px-6 py-10 text-center text-cream">
+                      <span className="inline-flex h-12 w-12 items-center justify-center rounded-btn bg-charcoal text-lime">
+                        <FilmIcon className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="text-sm font-medium">Pratinjau HEIC</p>
+                        <p className="mt-1.5 max-w-[40ch] font-mono text-[10px] uppercase leading-relaxed tracking-[0.1em] text-sand/70">
+                          Browser mungkin tidak menampilkan HEIC. File tetap
+                          dikonversi ke JPG atau PNG oleh server.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={previewUrl}
+                      alt="Pratinjau gambar yang akan diproses"
+                      className="mx-auto max-h-[420px] w-full rounded-btn bg-void object-contain"
+                    />
+                  )
                 ) : (
                   <video
                     src={previewUrl}
@@ -564,7 +581,7 @@ export function UploadForm() {
                     Tarik video atau gambar ke sini, atau klik untuk memilih
                   </span>
                   <span className="mt-1.5 block font-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] text-muted">
-                    MP4 · MOV · 3GP · JPG · PNG · WebP — maks. 100 MB video / 25 MB gambar
+                    MP4 · MOV · 3GP · JPG · PNG · WebP · HEIC — maks. 100 MB video / 25 MB gambar
                   </span>
                 </span>
               </label>

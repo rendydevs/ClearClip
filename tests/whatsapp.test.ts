@@ -11,6 +11,7 @@ import {
   formatDuration,
   isAllowedSender,
   isDirectChatJid,
+  isHeicLike,
   isImageLike,
   isVideoLike,
   normalizeJid,
@@ -154,12 +155,22 @@ describe("video metadata helpers", () => {
     expect(classifyMedia("image/jpeg", "foto.jpg")).toBe("image");
     expect(classifyMedia("image/png", null)).toBe("image");
     expect(classifyMedia("application/octet-stream", "FOTO.WEBP")).toBe("image");
+    expect(classifyMedia("image/heic", "IMG_0001.HEIC")).toBe("image");
+    expect(classifyMedia("image/heif", null)).toBe("image");
+    expect(classifyMedia("application/octet-stream", "IMG_0002.heic")).toBe(
+      "image",
+    );
     expect(classifyMedia("video/mp4", "klip.mp4")).toBe("video");
     expect(classifyMedia("application/pdf", "notes.pdf")).toBeNull();
     expect(isImageLike("image/jpeg", null)).toBe(true);
+    expect(isImageLike("image/heic", null)).toBe(true);
+    expect(isHeicLike("image/heif", null)).toBe(true);
+    expect(isHeicLike("image/jpeg", "foto.jpg")).toBe(false);
     expect(isImageLike("image/gif", "anim.gif")).toBe(false);
     expect(extensionForImage("image/png", null)).toBe(".png");
     expect(extensionForImage("image/webp", "x.bin")).toBe(".webp");
+    expect(extensionForImage("image/heic", null)).toBe(".heic");
+    expect(extensionForImage("image/heif", "foto.heic")).toBe(".heif");
     expect(extensionForImage("image/jpeg", null)).toBe(".jpg");
   });
 

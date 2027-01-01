@@ -9,12 +9,12 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 ## Yang sudah jalan
 
 - Landing page, halaman unggah (`/upload`), dan dashboard admin (`/admin`).
-- Upload video MP4/MOV/3GP/WebM maksimal 100 MB dan gambar JPG/PNG/WebP maksimal 25 MB.
+- Upload video MP4/MOV/3GP/WebM maksimal 100 MB dan gambar JPG/PNG/WebP/HEIC maksimal 25 MB.
 - Validasi di server: format, ukuran, durasi, dan gambar benar-benar bisa dibaca.
 - Video sampai 90 detik diproses utuh. Video 90–180 detik dipecah dua bagian setelah pengguna mencentang persetujuan. Di atas 180 detik ditolak.
 - Pipeline FFmpeg: master 1080×1920, preview chat bila master lebih dari 15,8 MB, audio AAC.
 - Upscale AI Real-ESRGAN 4× untuk video low-res tertentu (opsional).
-- Pipeline gambar dengan `sharp`: auto-orient, resize ke sisi terpanjang 1080–1920, sharpen ringan, lalu JPEG kualitas 93 atau PNG bila gambar punya transparansi.
+- Pipeline gambar: HEIC/HEIF (HEVC) di-decode lewat `heic-decode` (libheif WASM) dengan rotasi/cermin sudah diterapkan; semua format lalu di-resize dengan `sharp` ke sisi terpanjang 1080–1920, sharpen ringan, lalu JPEG kualitas 93 atau PNG bila gambar punya transparansi. Output tetap JPG/PNG agar kompatibel dengan WhatsApp. Decode HEIC berjalan di proses bot, bukan di fungsi Vercel.
 - Pengiriman lewat sesi WhatsApp Web/QR: master HD sebagai dokumen, lalu preview di chat yang sama. Video dua bagian dikirim berurutan dengan label “Bagian 1 dari 2”.
 - Job store SQLite, file tersimpan di `storage/whatsapp/`, bisa dihapus lewat admin.
 - Panel admin aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikan `/admin` dan `/api/admin/*` dengan 404; set `true` untuk memaksa aktif.
@@ -139,7 +139,7 @@ Karena itu:
 - Sumber di bawah 1,5 MP memakai denoise lebih ringan dan sharpening adaptif `cas`, bukan `unsharp` agresif.
 - Video dengan tinggi ≤1000 px dan durasi bagian ≤30 detik bisa memakai Real-ESRGAN 4× jika dependensi AI tersedia. Jika gagal, proses jatuh kembali ke FFmpeg biasa. Video yang dipecah dua (masing-masing ≥45 detik) memakai jalur FFmpeg, bukan AI.
 - Master dikirim sebagai dokumen supaya diterima utuh. Jika master lebih dari 15,8 MB, dibuat preview ≤15,8 MB (H.264 Main tanpa B-frame, AAC 128 kbps, two-pass) untuk video message; jika lebih kecil, preview memakai master yang sama.
-- Gambar di-resize ke sisi terpanjang 1080–1920 tanpa crop. PNG dengan alpha tetap PNG; lainnya menjadi JPEG kualitas 93 dengan chroma 4:4:4. EXIF orientation dihormati lewat auto-rotate.
+- Gambar di-resize ke sisi terpanjang 1080–1920 tanpa crop. PNG dengan alpha tetap PNG; lainnya menjadi JPEG kualitas 93 dengan chroma 4:4:4. HEIC/HEIF (HEVC) di-decode lewat libheif WASM dan transformasi orientasi/cerminnya diterapkan sebelum resize; JPEG/PNG/WebP memakai auto-rotate EXIF dari `sharp`.
 - Pengiriman dua bagian diuji dengan video sintetis 100 detik: dua bagian @50 detik, keduanya 1080×1920, unduhan admin bagian 1 dan 2 cocok dengan file di server.
 
 Pengukuran lokal di Mac M4:

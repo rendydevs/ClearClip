@@ -213,7 +213,7 @@ async function handleUpload({
   if (!mediaKind) {
     throw new HttpError(
       415,
-      "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+      "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP, HEIC).",
     );
   }
   if (file.size <= 0) {

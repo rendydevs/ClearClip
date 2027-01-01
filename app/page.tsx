@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 const SPECS = [
-  { label: "Format", value: "Video · JPG · PNG" },
+  { label: "Format", value: "Video · JPG · PNG · WebP · HEIC" },
   { label: "Durasi", value: "90 dtk/bagian · Maks. 180 dtk" },
   { label: "Output", value: "MP4 · JPG · PNG" },
   { label: "Akses", value: "Tanpa daftar akun" },
@@ -194,7 +194,8 @@ export default function HomePage() {
                     lines={[[{ text: "Pilih video atau gambar." }]]}
                   />
                   <p className="mt-3 max-w-[42ch] text-[15px] leading-[1.65] text-ink-soft">
-                    Ambil video MP4/MOV atau gambar JPG/PNG dari galeri HP.
+                    Ambil video MP4/MOV atau gambar JPG, PNG, WebP, atau HEIC
+                    dari galeri HP.
                     Video sampai 90 detik diproses utuh; video 90–180 detik
                     dipecah menjadi dua bagian hanya setelah kamu setuju.
                   </p>

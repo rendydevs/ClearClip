@@ -74,7 +74,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!mediaKind) {
       return jsonError(
         415,
-        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP, HEIC).",
       );
     }
     if (video.size <= 0) return jsonError(400, "File kosong.");
