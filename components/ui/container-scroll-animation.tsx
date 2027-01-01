@@ -7,12 +7,12 @@ import {
   type ReactNode,
 } from "react";
 import {
-  motion,
   useReducedMotion,
   useScroll,
   useTransform,
   type MotionValue,
 } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/cn";
 
 export interface ContainerScrollProps {
@@ -105,12 +105,12 @@ export function Header({
   reduceMotion?: boolean;
 }) {
   return (
-    <motion.div
+    <m.div
       style={{ y: reduceMotion ? 0 : translate }}
       className="relative z-20 mx-auto max-w-5xl text-center"
     >
       {titleComponent}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -130,7 +130,7 @@ export function Card({
   reduceMotion?: boolean;
 }) {
   return (
-    <motion.div
+    <m.div
       data-container-scroll-card=""
       style={{
         rotateX: reduceMotion ? 0 : rotate,
@@ -145,6 +145,6 @@ export function Card({
       <div className="h-full w-full overflow-hidden rounded-frame bg-void">
         {children}
       </div>
-    </motion.div>
+    </m.div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/cn";
 
 const GRID =
@@ -77,7 +77,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         className,
       )}
     >
-      <motion.div
+      <m.div
         className="absolute -inset-24 opacity-[0.16] will-change-transform"
         style={{
           backgroundImage: GRID,
@@ -91,7 +91,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         transition={{ duration: 38, ease: "linear", repeat: Infinity }}
       />
 
-      <motion.div
+      <m.div
         className="absolute -right-28 top-10 h-[360px] w-[360px] rounded-pill border border-rule/60 will-change-transform"
         animate={{ rotate: 360, scale: [1, 1.04, 1] }}
         transition={{
@@ -99,7 +99,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
           scale: { duration: 16, repeat: Infinity, ease: "easeInOut" },
         }}
       />
-      <motion.div
+      <m.div
         className="absolute -left-16 bottom-0 hidden h-64 w-64 rounded-pill border border-dashed border-ink/10 will-change-transform md:block"
         animate={{ rotate: -360, scale: [1, 1.06, 1] }}
         transition={{
@@ -108,7 +108,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         }}
       />
 
-      <motion.div
+      <m.div
         className="absolute left-[22%] top-[8%] hidden h-48 w-48 rounded-pill will-change-transform md:block"
         style={{
           background:
@@ -122,7 +122,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         }}
         transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
       />
-      <motion.div
+      <m.div
         className="absolute bottom-[10%] right-[26%] hidden h-56 w-56 rounded-pill will-change-transform lg:block"
         style={{
           background:
@@ -137,7 +137,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
       />
 
       {FLOATING_CARDS.map((card) => (
-        <motion.div
+        <m.div
           key={card.className}
           className={cn(
             "absolute rounded-card border border-ink/10 bg-paper/40 will-change-transform",
@@ -157,11 +157,11 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         >
           <span className="absolute left-2 top-2 h-px w-4 bg-ink/15" />
           <span className="absolute bottom-2 right-2 h-1 w-1 bg-lime/70" />
-        </motion.div>
+        </m.div>
       ))}
 
       {FLOATING_DOTS.map((dot) => (
-        <motion.span
+        <m.span
           key={dot.className}
           className={cn(
             "absolute block rounded-pill will-change-transform",
@@ -176,7 +176,7 @@ export function LightAmbientBackdrop({ className }: { className?: string }) {
         />
       ))}
 
-      <motion.div
+      <m.div
         className="pointer-events-none absolute left-[-20%] top-[30%] h-px w-[50%] will-change-transform"
         style={{
           background:

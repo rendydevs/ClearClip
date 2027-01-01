@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/cn";
 
 const GRID_SIZE = 72;
@@ -152,7 +152,7 @@ function FloatingFrame({
   frame: (typeof FLOATING_FRAMES)[number];
 }) {
   return (
-    <motion.div
+    <m.div
       aria-hidden="true"
       className={cn(
         "absolute rounded-card border border-sage/15 bg-charcoal/25 will-change-transform",
@@ -173,7 +173,7 @@ function FloatingFrame({
     >
       <span className="absolute left-2 top-2 h-px w-5 bg-sage/35" />
       <span className="absolute bottom-2 right-2 h-1.5 w-1.5 bg-lime/50" />
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -212,7 +212,7 @@ export function TechnicalBackground({
       />
 
       {/* Drifting blueprint grid. */}
-      <motion.div
+      <m.div
         className="absolute -inset-24 will-change-transform"
         style={{
           backgroundImage: GRID_IMAGE,
@@ -226,7 +226,7 @@ export function TechnicalBackground({
       />
 
       {/* A dense field of floating frames, marks, rings, orbs, and light beams. */}
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="absolute left-[28%] top-[10%] h-64 w-64 rounded-pill will-change-transform"
         style={{
@@ -241,7 +241,7 @@ export function TechnicalBackground({
         }}
         transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
       />
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="absolute bottom-[14%] right-[22%] h-72 w-72 rounded-pill will-change-transform"
         style={{
@@ -256,13 +256,13 @@ export function TechnicalBackground({
         }}
         transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
       />
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="absolute left-[10%] top-[30%] hidden h-36 w-36 rounded-pill border border-dashed border-sage/15 will-change-transform lg:block"
         animate={{ rotate: 360 }}
         transition={{ duration: 46, repeat: Infinity, ease: "linear" }}
       />
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="absolute bottom-[12%] right-[24%] hidden h-24 w-24 rounded-pill border border-lime/15 will-change-transform md:block"
         animate={{ rotate: -360, scale: [1, 1.08, 1] }}
@@ -271,7 +271,7 @@ export function TechnicalBackground({
           scale: { duration: 9, repeat: Infinity, ease: "easeInOut" },
         }}
       />
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="absolute right-[6%] top-[8%] hidden h-44 w-44 border border-sage/10 will-change-transform lg:block"
         animate={{ rotate: [0, 90, 180, 270, 360] }}
@@ -281,7 +281,7 @@ export function TechnicalBackground({
         <FloatingFrame key={frame.className} frame={frame} />
       ))}
       {FLOATING_DOTS.map((dot) => (
-        <motion.span
+        <m.span
           key={dot.className}
           aria-hidden="true"
           className={cn(
@@ -302,7 +302,7 @@ export function TechnicalBackground({
         />
       ))}
       {DRAW_MARKS.map((mark) => (
-        <motion.span
+        <m.span
           key={mark.className}
           aria-hidden="true"
           className={cn(
@@ -320,9 +320,9 @@ export function TechnicalBackground({
           }}
         >
           +
-        </motion.span>
+        </m.span>
       ))}
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="pointer-events-none absolute left-[-25%] top-[26%] h-px w-[55%] will-change-transform"
         style={{
@@ -337,7 +337,7 @@ export function TechnicalBackground({
           repeatDelay: 3,
         }}
       />
-      <motion.div
+      <m.div
         aria-hidden="true"
         className="pointer-events-none absolute left-[72%] top-[-20%] hidden h-[45%] w-px will-change-transform lg:block"
         style={{
@@ -358,7 +358,7 @@ export function TechnicalBackground({
           {/* Lens rings behind the preview card. */}
           <div className="absolute -right-40 top-14 hidden h-[560px] w-[560px] rounded-pill border border-sage/10 md:block" />
           <div className="absolute -right-20 top-36 hidden h-[400px] w-[400px] rounded-pill border border-sage/10 md:block" />
-          <motion.div
+          <m.div
             className="absolute -bottom-44 -left-36 hidden h-[420px] w-[420px] rounded-pill border border-lime/10 lg:block"
             animate={{ scale: [1, 1.06, 1], opacity: [0.6, 1, 0.6] }}
             transition={{
@@ -373,31 +373,31 @@ export function TechnicalBackground({
             className="absolute bottom-10 left-0 hidden w-full overflow-hidden opacity-25 md:block"
             style={{ maskImage: STRIP_MASK, WebkitMaskImage: STRIP_MASK }}
           >
-            <motion.div
+            <m.div
               className="w-max will-change-transform"
               animate={{ x: ["0%", "-50%"] }}
               transition={{ duration: 52, ease: "linear", repeat: Infinity }}
             >
               <StripLane />
-            </motion.div>
+            </m.div>
           </div>
           <div
             className="absolute right-0 top-[18%] hidden w-[54%] overflow-hidden opacity-[0.13] lg:block"
             style={{ maskImage: STRIP_MASK, WebkitMaskImage: STRIP_MASK }}
           >
-            <motion.div
+            <m.div
               className="w-max will-change-transform"
               animate={{ x: ["-50%", "0%"] }}
               transition={{ duration: 68, ease: "linear", repeat: Infinity }}
             >
               <StripLane />
-            </motion.div>
+            </m.div>
           </div>
         </>
       )}
 
       {/* Sharpen beam: one thin lime scan line sweeping down the section. */}
-      <motion.div
+      <m.div
         className="absolute inset-x-0 top-0 h-full will-change-transform"
         initial={false}
         animate={{ y: ["-100%", "100%"] }}
@@ -416,7 +416,7 @@ export function TechnicalBackground({
           }}
         />
         <div className="absolute inset-x-0 bottom-0 h-px bg-lime/50" />
-      </motion.div>
+      </m.div>
 
       {/* Film grain for an editorial, non-plastic finish. */}
       <div className="grain-overlay absolute inset-0 opacity-[0.05] mix-blend-soft-light" />

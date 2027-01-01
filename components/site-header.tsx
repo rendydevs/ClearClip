@@ -6,7 +6,8 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, useScroll } from "motion/react";
+import * as m from "motion/react-m";
 import { useLenis } from "lenis/react";
 import { Logo } from "@/components/brand/logo";
 import { CloseIcon, MenuIcon } from "@/components/icons";
@@ -24,6 +25,7 @@ export function SiteHeader() {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const pendingScroll = useRef<number | null>(null);
   const lenis = useLenis();
+  const { scrollYProgress } = useScroll();
 
   useEffect(() => {
     if (!open) return;
@@ -87,6 +89,12 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-cream/10 bg-charcoal text-cream">
+      <m.div
+        aria-hidden="true"
+        data-scroll-progress=""
+        style={{ scaleX: scrollYProgress }}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-lime"
+      />
       <div className="container-wide relative flex h-[72px] items-center justify-between gap-3">
         <a
           href="#top"
@@ -142,7 +150,7 @@ export function SiteHeader() {
 
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div
+          <m.div
             id="mobile-menu"
             key="mobile-menu"
             initial={{ height: 0, opacity: 0 }}
@@ -179,7 +187,7 @@ export function SiteHeader() {
                 Unggah Video / Gambar
               </a>
             </nav>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </header>

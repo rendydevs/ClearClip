@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useInView, useReducedMotion } from "motion/react";
+import { animate, useInView, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 
 const ROWS = [
   {
@@ -94,7 +95,7 @@ export function ProfilePanel() {
             </p>
             <div className="mt-4">
               <div className="h-1.5 overflow-hidden rounded-pill bg-cream/10">
-                <motion.div
+                <m.div
                   className="h-full origin-left rounded-pill bg-lime"
                   initial={{ scaleX: 0 }}
                   whileInView={{ scaleX: row.level }}

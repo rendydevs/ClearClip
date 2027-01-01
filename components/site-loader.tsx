@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import {
   AnimatePresence,
   animate,
-  motion,
   useMotionValue,
   useTransform,
 } from "motion/react";
+import * as m from "motion/react-m";
 import { useLenis } from "lenis/react";
 import { Logo } from "@/components/brand/logo";
 
@@ -62,7 +62,7 @@ export function SiteLoader() {
   return (
     <AnimatePresence>
       {visible && (
-        <motion.div
+        <m.div
           data-site-loader
           role="status"
           aria-live="polite"
@@ -74,7 +74,7 @@ export function SiteLoader() {
             transition: { duration: 0.45, ease: [0.4, 0, 0.2, 1] },
           }}
         >
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute -inset-24 opacity-[0.22]"
             style={{ backgroundImage: GRID, backgroundSize: "64px 64px" }}
@@ -90,7 +90,7 @@ export function SiteLoader() {
             }}
           />
 
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute left-1/2 top-1/2 -ml-[210px] -mt-[210px] h-[420px] w-[420px] rounded-pill border border-dashed border-lime/15"
             animate={{ rotate: 360, scale: [1, 1.04, 1] }}
@@ -99,31 +99,31 @@ export function SiteLoader() {
               scale: { duration: 8, repeat: Infinity, ease: "easeInOut" },
             }}
           />
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute left-1/2 top-1/2 -ml-[130px] -mt-[130px] h-[260px] w-[260px] rounded-pill border border-sage/15"
             animate={{ rotate: -360 }}
             transition={{ duration: 32, repeat: Infinity, ease: "linear" }}
           />
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute left-[9%] top-[17%] hidden h-24 w-36 rounded-card border border-sage/20 sm:block"
             animate={{ y: [0, 22, -8, 0], rotate: [-6, 4, -2, -6] }}
             transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
           />
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute right-[8%] top-[24%] hidden h-16 w-16 rounded-pill border border-lime/20 md:block"
             animate={{ y: [0, -18, 8, 0], x: [0, 12, -6, 0] }}
             transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
           />
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute bottom-[18%] left-[14%] hidden h-2 w-2 rotate-45 bg-lime/70 md:block"
             animate={{ y: [0, -18, 0], opacity: [0.4, 1, 0.4] }}
             transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
           />
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute bottom-[24%] right-[16%] hidden h-1.5 w-1.5 bg-sage/70 md:block"
             animate={{ y: [0, 14, 0], x: [0, -10, 0], opacity: [0.4, 1, 0.4] }}
@@ -131,28 +131,28 @@ export function SiteLoader() {
           />
 
           <div className="relative z-10 flex w-full max-w-[600px] flex-col items-center px-6 text-center">
-            <motion.div
+            <m.div
               animate={{ y: [0, -7, 0] }}
               transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
             >
               <Logo wordmarkClassName="text-[1.45rem]" />
-            </motion.div>
-            <motion.p
+            </m.div>
+            <m.p
               className="mt-8 font-mono text-[10px] uppercase leading-none tracking-[0.2em] text-lime"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.15 }}
             >
               Menyiapkan ruang kerja
-            </motion.p>
-            <motion.h2
+            </m.p>
+            <m.h2
               className="mt-4 text-balance font-display text-[clamp(2rem,5vw,3.3rem)] font-normal leading-[1.05] tracking-[-0.025em] text-cream"
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.25 }}
             >
               Momen tajam, siap diunggah.
-            </motion.h2>
+            </m.h2>
 
             <div className="mt-10 w-full max-w-[360px]">
               <div className="flex items-center justify-between font-mono text-[10px] uppercase leading-none tracking-[0.16em] text-sand/65">
@@ -160,7 +160,7 @@ export function SiteLoader() {
                 <span className="text-cream">{percent}%</span>
               </div>
               <div className="mt-3 h-[2px] overflow-hidden rounded-pill bg-cream/10">
-                <motion.div
+                <m.div
                   className="h-full origin-left rounded-pill bg-lime"
                   style={{ scaleX }}
                 />
@@ -172,7 +172,7 @@ export function SiteLoader() {
             </div>
           </div>
 
-          <motion.div
+          <m.div
             aria-hidden="true"
             className="absolute inset-x-0 top-0 h-px bg-lime/35"
             animate={{ y: ["0vh", "100vh"] }}
@@ -182,7 +182,7 @@ export function SiteLoader() {
             aria-hidden="true"
             className="grain-overlay absolute inset-0 opacity-[0.05] mix-blend-soft-light"
           />
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

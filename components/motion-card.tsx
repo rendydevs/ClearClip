@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 
 type MotionCardProps = {
   children: ReactNode;
@@ -25,7 +26,7 @@ export function MotionCard({
   as = "article",
   lift = 6,
 }: MotionCardProps) {
-  const Component = as === "div" ? motion.div : motion.article;
+  const Component = as === "div" ? m.div : m.article;
   const reduceMotion = useReducedMotion();
 
   return (

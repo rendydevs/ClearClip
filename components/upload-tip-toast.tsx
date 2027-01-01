@@ -1,6 +1,7 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import * as m from "motion/react-m";
 import { CloseIcon } from "@/components/icons";
 
 /**
@@ -17,7 +18,7 @@ export function UploadTipToast({
   return (
     <AnimatePresence>
       {visible && (
-        <motion.div
+        <m.div
           key="upload-tip"
           role="status"
           aria-live="polite"
@@ -57,7 +58,7 @@ export function UploadTipToast({
               <CloseIcon className="h-4 w-4" />
             </button>
           </div>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

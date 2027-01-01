@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
-import { motion } from "motion/react";
+import * as m from "motion/react-m";
 import { cn } from "@/lib/cn";
 import {
   COMPARE_DEFAULT,
@@ -99,7 +99,7 @@ export function CompareSlider({ className }: { className?: string }) {
           ClearClip / Preview
         </span>
         <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase leading-none tracking-[0.16em] text-lime">
-          <motion.span
+          <m.span
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-pill bg-lime"
             animate={{ opacity: [1, 0.35, 1], scale: [1, 0.8, 1] }}

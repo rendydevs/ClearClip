@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion, type Transition } from "motion/react";
+import type { Transition } from "motion/react";
+import * as m from "motion/react-m";
 
 type RevealProps = {
   children: ReactNode;
@@ -29,19 +30,19 @@ export function Reveal({
 
   if (immediate) {
     return (
-      <motion.div
+      <m.div
         className={className}
         initial={hidden}
         animate={shown}
         transition={transition}
       >
         {children}
-      </motion.div>
+      </m.div>
     );
   }
 
   return (
-    <motion.div
+    <m.div
       className={className}
       initial={hidden}
       whileInView={shown}
@@ -49,6 +50,6 @@ export function Reveal({
       transition={transition}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
