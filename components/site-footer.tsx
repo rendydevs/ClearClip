@@ -16,8 +16,9 @@ export function SiteFooter() {
           <div className="max-w-[330px]">
             <Logo />
             <p className="mt-4 text-sm leading-relaxed text-cream/70">
-              Penjernih video dan gambar untuk momen yang sudah terlanjur
-              dikompres. Dibuat untuk Status WhatsApp dan galeri HP.
+              Penjernih video dan gambar untuk unggahan media sosial yang
+              sudah terlanjur dikompres. Dibuat untuk Status WhatsApp, TikTok,
+              dan galeri HP.
             </p>
           </div>
 

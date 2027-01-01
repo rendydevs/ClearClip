@@ -10,6 +10,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLenis } from "lenis/react";
 import { Logo } from "@/components/brand/logo";
 import { CloseIcon, MenuIcon } from "@/components/icons";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const NAV_LINKS = [
   { href: "#cara-kerja", label: "Cara Kerja" },
@@ -119,6 +120,7 @@ export function SiteHeader() {
             <span className="sm:hidden">Unggah</span>
             <span className="hidden sm:inline">Unggah Video / Gambar</span>
           </a>
+          <ThemeToggle />
           <button
             ref={toggleRef}
             type="button"

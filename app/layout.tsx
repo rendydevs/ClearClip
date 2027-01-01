@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { DM_Mono, Instrument_Sans } from "next/font/google";
 import { MotionProvider } from "@/components/motion-provider";
+import { SiteLoader } from "@/components/site-loader";
 import { SmoothScroll } from "@/components/smooth-scroll";
 import "lenis/dist/lenis.css";
 import "./globals.css";
@@ -20,9 +21,9 @@ const dmMono = DM_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ClearClip — Video & gambar buram, jadi jernih.",
+  title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
   description:
-    "ClearClip menajamkan detail dan mengurangi noise video serta gambar dari galeri HP-mu. Unggah lewat web, terima hasil HD lewat WhatsApp. Video 90–180 detik dipecah dua bagian setelah persetujuan.",
+    "ClearClip meningkatkan kualitas video dan gambar dari galeri HP agar lebih jernih saat diunggah ke media sosial seperti Status WhatsApp dan TikTok. Terima master HD lewat WhatsApp; integrasi TikTok segera hadir.",
   applicationName: "ClearClip",
   keywords: [
     "AI video enhancer",
@@ -30,22 +31,25 @@ export const metadata: Metadata = {
     "penjernih gambar",
     "enhance foto",
     "video status WhatsApp",
+    "kualitas video TikTok",
+    "upload video TikTok",
+    "penjernih video media sosial",
     "upgrade resolusi video",
     "denoise video",
   ],
   openGraph: {
-    title: "ClearClip — Video & gambar buram, jadi jernih.",
+    title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
     description:
-      "Penjernih video dan gambar untuk Status WhatsApp. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
+      "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
     type: "website",
     locale: "id_ID",
     siteName: "ClearClip",
   },
   twitter: {
     card: "summary_large_image",
-    title: "ClearClip — Video & gambar buram, jadi jernih.",
+    title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
     description:
-      "Penjernih video dan gambar untuk Status WhatsApp. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
+      "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
   },
   robots: {
     index: true,
@@ -55,8 +59,11 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#282828",
-  colorScheme: "light",
+  colorScheme: "light dark",
 };
+
+const themeScript =
+  '(function(){try{var stored=localStorage.getItem("clearclip-theme");var dark=stored?stored==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;var theme=dark?"dark":"light";document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;}catch(e){}})();';
 
 export default function RootLayout({
   children,
@@ -65,10 +72,20 @@ export default function RootLayout({
     <html
       lang="id"
       className={`${instrumentSans.variable} ${dmMono.variable}`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <noscript>
+          <style>{`[data-site-loader]{display:none!important}`}</style>
+        </noscript>
+      </head>
       <body>
         <MotionProvider>
-          <SmoothScroll>{children}</SmoothScroll>
+          <SmoothScroll>
+            {children}
+            <SiteLoader />
+          </SmoothScroll>
         </MotionProvider>
       </body>
     </html>

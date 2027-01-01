@@ -8,6 +8,7 @@ import {
   SlidersIcon,
   UploadIcon,
 } from "@/components/icons";
+import { LightAmbientBackdrop } from "@/components/light-ambient-backdrop";
 import { MotionCard } from "@/components/motion-card";
 import { ProfilePanel } from "@/components/profile-panel";
 import { Reveal } from "@/components/reveal";
@@ -47,7 +48,7 @@ export default function HomePage() {
                       aria-hidden="true"
                       className="inline-block h-1.5 w-1.5 bg-lime"
                     />
-                    AI Video &amp; Photo Enhancer / Status WhatsApp
+                    AI Video &amp; Photo Enhancer / WhatsApp Status · TikTok
                   </p>
                 </Reveal>
 
@@ -66,10 +67,11 @@ export default function HomePage() {
 
                 <Reveal immediate delay={0.16}>
                   <p className="mt-6 max-w-[47ch] text-base leading-[1.65] text-sand/80 sm:text-[17px]">
-                    ClearClip menajamkan detail dan mengurangi noise pada video
-                    dan gambar dari galeri HP-mu. Unggah lewat web, terima
-                    hasilnya lewat WhatsApp, lalu simpan. TikTok masih segera
-                    hadir.
+                    ClearClip meningkatkan kualitas video dan gambar dari
+                    galeri HP-mu agar lebih jernih saat diunggah ke media
+                    sosial seperti Status WhatsApp dan TikTok. Kirim file asli
+                    lewat web, terima hasil HD lewat WhatsApp, lalu simpan.
+                    Integrasi TikTok masih segera hadir.
                   </p>
                 </Reveal>
 
@@ -137,9 +139,10 @@ export default function HomePage() {
         {/* ───────────────────────── Cara kerja ───────────────────────── */}
         <section
           id="cara-kerja"
-          className="bg-paper py-20 md:py-28 lg:py-32"
+          className="relative overflow-hidden bg-paper py-20 md:py-28 lg:py-32"
         >
-          <div className="container-wide">
+          <LightAmbientBackdrop />
+          <div className="container-wide relative z-10">
             <div className="max-w-[760px]">
               <Reveal>
                 <SectionLabel index="01">Cara Kerja</SectionLabel>
@@ -361,9 +364,10 @@ export default function HomePage() {
         {/* ───────────────────────── Mode standar ───────────────────────── */}
         <section
           id="mode"
-          className="border-y border-rule/40 bg-sand py-20 md:py-28 lg:py-32"
+          className="relative overflow-hidden border-y border-rule/40 bg-sand py-20 md:py-28 lg:py-32"
         >
-          <div className="container-wide grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
+          <LightAmbientBackdrop />
+          <div className="container-wide relative z-10 grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
             <div className="lg:col-span-5">
               <Reveal>
                 <SectionLabel index="02">Mode Standar</SectionLabel>
@@ -430,13 +434,14 @@ export default function HomePage() {
                   <WordReveal
                     as="h2"
                     className="mt-4 font-display text-[clamp(1.7rem,3vw,2.4rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink"
-                    lines={[[{ text: "Fitur video TikTok belum aktif." }]]}
+                    lines={[[{ text: "Integrasi TikTok belum aktif." }]]}
                   />
                   <p className="mt-3 text-[15px] leading-[1.65] text-ink-soft">
                     Kebutuhan dan alur TikTok berbeda dari Status WhatsApp, jadi
-                    sedang kami siapkan sebagai sistem tersendiri. Sementara
-                    ini ClearClip hanya memproses video dan gambar untuk Status
-                    WhatsApp.
+                    integrasinya sedang kami siapkan sebagai sistem tersendiri.
+                    Sementara ini video dan gambar diproses untuk Status
+                    WhatsApp; file HD hasil ClearClip tetap bisa kamu unggah
+                    manual ke TikTok.
                   </p>
                 </div>
                 <span
@@ -505,8 +510,9 @@ export default function HomePage() {
                     />
                     <p className="mt-5 max-w-[50ch] text-[15px] leading-[1.65] text-ink-soft">
                       Pakai video atau gambar yang sudah ada di galerimu.
-                      ClearClip merapikan detail yang hilang karena kompresi,
-                      lalu mengirim hasilnya lewat WhatsApp.
+                      ClearClip merapikan detail yang hilang karena kompresi
+                      agar unggahanmu di Status WhatsApp maupun TikTok terlihat
+                      lebih jernih.
                     </p>
                   </div>
 

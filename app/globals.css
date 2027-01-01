@@ -113,3 +113,49 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Dark theme. Page surfaces and text invert through the design tokens, while
+ * dark hero/header/panel surfaces keep their charcoal treatment. Lime and sage
+ * accent surfaces keep dark ink so buttons and the closing CTA stay readable.
+ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-paper: #0f0e0c;
+  --color-ink: #f3f0e8;
+  --color-ink-soft: #d1cdc2;
+  --color-muted: #9b988f;
+  --color-rule: #3d3a34;
+  --color-rule-soft: #5b574e;
+}
+
+html[data-theme="dark"] body {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+}
+
+html[data-theme="dark"] .bg-sand {
+  background-color: #1c1a16;
+}
+
+html[data-theme="dark"] .bg-sage\/40 {
+  background-color: color-mix(
+    in srgb,
+    var(--color-sage) 14%,
+    transparent
+  );
+}
+
+html[data-theme="dark"] .bg-lime,
+html[data-theme="dark"] .bg-sage,
+html[data-theme="dark"] .bg-cream,
+html[data-theme="dark"] .hover\:bg-sage:hover {
+  --color-ink: #282828;
+  --color-ink-soft: #403e34;
+  --color-muted: #5c594f;
+  color: var(--color-ink);
+}
+
+html[data-theme="dark"] ::selection {
+  color: #282828;
+}

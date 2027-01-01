@@ -52,6 +52,131 @@ const CTA_GRID_MASK =
 const STRIP_MASK =
   "linear-gradient(to right, transparent, black 16%, black 84%, transparent)";
 
+const FLOATING_FRAMES = [
+  {
+    className: "left-[4%] top-[13%] hidden h-20 w-28 md:block",
+    x: [0, 18, -8, 0],
+    y: [0, -18, 10, 0],
+    rotate: [-7, 5, -2, -7],
+    duration: 16,
+    delay: 0,
+  },
+  {
+    className: "left-[37%] top-[8%] hidden h-12 w-20 lg:block",
+    x: [0, -12, 8, 0],
+    y: [0, 16, -8, 0],
+    rotate: [4, -5, 3, 4],
+    duration: 19,
+    delay: 1.5,
+  },
+  {
+    className: "right-[3%] top-[56%] hidden h-16 w-24 md:block",
+    x: [0, -16, 10, 0],
+    y: [0, 14, -10, 0],
+    rotate: [5, -6, 2, 5],
+    duration: 21,
+    delay: 0.8,
+  },
+  {
+    className: "bottom-[10%] left-[15%] hidden h-10 w-16 lg:block",
+    x: [0, 14, -6, 0],
+    y: [0, -12, 8, 0],
+    rotate: [-4, 6, -2, -4],
+    duration: 15,
+    delay: 2.2,
+  },
+  {
+    className: "right-[31%] top-[5%] hidden h-8 w-12 xl:block",
+    x: [0, 10, -8, 0],
+    y: [0, 12, -6, 0],
+    rotate: [8, -4, 5, 8],
+    duration: 13,
+    delay: 0.4,
+  },
+];
+
+const FLOATING_DOTS = [
+  {
+    className: "left-[22%] top-[17%] h-1.5 w-1.5 bg-lime/60",
+    x: [0, 10, -6, 0],
+    y: [0, -14, 8, 0],
+    duration: 8,
+    delay: 0,
+  },
+  {
+    className: "left-[52%] top-[24%] h-2 w-2 bg-sage/40",
+    x: [0, -10, 8, 0],
+    y: [0, 12, -8, 0],
+    duration: 10,
+    delay: 1.2,
+  },
+  {
+    className: "bottom-[23%] right-[12%] h-1.5 w-1.5 bg-lime/50",
+    x: [0, -8, 10, 0],
+    y: [0, -12, 8, 0],
+    duration: 9,
+    delay: 0.6,
+  },
+  {
+    className: "left-[72%] top-[11%] hidden h-1 w-1 bg-sage/50 sm:block",
+    x: [0, 10, -5, 0],
+    y: [0, 14, -8, 0],
+    duration: 7,
+    delay: 2,
+  },
+  {
+    className: "bottom-[29%] left-[8%] hidden h-2 w-2 rotate-45 bg-lime/30 md:block",
+    x: [0, 12, -8, 0],
+    y: [0, -12, 10, 0],
+    duration: 11,
+    delay: 0.9,
+  },
+  {
+    className: "bottom-[7%] right-[37%] hidden h-1 w-1 bg-cream/45 lg:block",
+    x: [0, -12, 8, 0],
+    y: [0, 10, -8, 0],
+    duration: 12,
+    delay: 1.8,
+  },
+];
+
+const DRAW_MARKS = [
+  { className: "left-[30%] top-[22%] hidden md:block", duration: 10 },
+  { className: "right-[8%] top-[14%] hidden lg:block", duration: 12 },
+  { className: "bottom-[16%] left-[46%] hidden lg:block", duration: 9 },
+];
+
+function FloatingFrame({
+  frame,
+}: {
+  frame: (typeof FLOATING_FRAMES)[number];
+}) {
+  return (
+    <motion.div
+      aria-hidden="true"
+      className={cn(
+        "absolute rounded-card border border-sage/15 bg-charcoal/25 will-change-transform",
+        frame.className,
+      )}
+      animate={{
+        x: frame.x,
+        y: frame.y,
+        rotate: frame.rotate,
+        opacity: [0.45, 0.92, 0.45],
+      }}
+      transition={{
+        duration: frame.duration,
+        delay: frame.delay,
+        repeat: Infinity,
+        ease: "easeInOut",
+      }}
+    >
+      <span className="absolute left-2 top-2 h-px w-5 bg-sage/35" />
+      <span className="absolute bottom-2 right-2 h-1.5 w-1.5 bg-lime/50" />
+    </motion.div>
+  );
+}
+
 export function TechnicalBackground({
   variant = "hero",
   className,
@@ -98,6 +223,134 @@ export function TechnicalBackground({
         }}
         animate={{ x: [0, GRID_SIZE], y: [0, GRID_SIZE] }}
         transition={{ duration: 32, ease: "linear", repeat: Infinity }}
+      />
+
+      {/* A dense field of floating frames, marks, rings, orbs, and light beams. */}
+      <motion.div
+        aria-hidden="true"
+        className="absolute left-[28%] top-[10%] h-64 w-64 rounded-pill will-change-transform"
+        style={{
+          background:
+            "radial-gradient(circle, color-mix(in srgb, var(--color-lime) 11%, transparent), transparent 68%)",
+        }}
+        animate={{
+          x: [0, 70, -30, 0],
+          y: [0, -35, 25, 0],
+          scale: [1, 1.15, 0.92, 1],
+          opacity: [0.45, 0.85, 0.45],
+        }}
+        transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="absolute bottom-[14%] right-[22%] h-72 w-72 rounded-pill will-change-transform"
+        style={{
+          background:
+            "radial-gradient(circle, color-mix(in srgb, var(--color-sage) 11%, transparent), transparent 68%)",
+        }}
+        animate={{
+          x: [0, -50, 25, 0],
+          y: [0, 30, -24, 0],
+          scale: [0.9, 1.12, 1, 0.9],
+          opacity: [0.35, 0.7, 0.35],
+        }}
+        transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="absolute left-[10%] top-[30%] hidden h-36 w-36 rounded-pill border border-dashed border-sage/15 will-change-transform lg:block"
+        animate={{ rotate: 360 }}
+        transition={{ duration: 46, repeat: Infinity, ease: "linear" }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="absolute bottom-[12%] right-[24%] hidden h-24 w-24 rounded-pill border border-lime/15 will-change-transform md:block"
+        animate={{ rotate: -360, scale: [1, 1.08, 1] }}
+        transition={{
+          rotate: { duration: 34, repeat: Infinity, ease: "linear" },
+          scale: { duration: 9, repeat: Infinity, ease: "easeInOut" },
+        }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="absolute right-[6%] top-[8%] hidden h-44 w-44 border border-sage/10 will-change-transform lg:block"
+        animate={{ rotate: [0, 90, 180, 270, 360] }}
+        transition={{ duration: 52, repeat: Infinity, ease: "linear" }}
+      />
+      {FLOATING_FRAMES.map((frame) => (
+        <FloatingFrame key={frame.className} frame={frame} />
+      ))}
+      {FLOATING_DOTS.map((dot) => (
+        <motion.span
+          key={dot.className}
+          aria-hidden="true"
+          className={cn(
+            "absolute block rounded-pill will-change-transform",
+            dot.className,
+          )}
+          animate={{
+            x: dot.x,
+            y: dot.y,
+            opacity: [0.35, 1, 0.35],
+          }}
+          transition={{
+            duration: dot.duration,
+            delay: dot.delay,
+            repeat: Infinity,
+            ease: "easeInOut",
+          }}
+        />
+      ))}
+      {DRAW_MARKS.map((mark) => (
+        <motion.span
+          key={mark.className}
+          aria-hidden="true"
+          className={cn(
+            "absolute font-mono text-base leading-none text-sage/20 will-change-transform",
+            mark.className,
+          )}
+          animate={{
+            rotate: [0, 90, 180, 270, 360],
+            opacity: [0.25, 0.8, 0.25],
+          }}
+          transition={{
+            duration: mark.duration,
+            repeat: Infinity,
+            ease: "easeInOut",
+          }}
+        >
+          +
+        </motion.span>
+      ))}
+      <motion.div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-[-25%] top-[26%] h-px w-[55%] will-change-transform"
+        style={{
+          background:
+            "linear-gradient(to right, transparent, color-mix(in srgb, var(--color-sage) 40%, transparent), transparent)",
+        }}
+        animate={{ x: ["0%", "260%"], y: ["0vh", "34vh"], rotate: -12 }}
+        transition={{
+          duration: 16,
+          repeat: Infinity,
+          ease: "easeInOut",
+          repeatDelay: 3,
+        }}
+      />
+      <motion.div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-[72%] top-[-20%] hidden h-[45%] w-px will-change-transform lg:block"
+        style={{
+          background:
+            "linear-gradient(to bottom, transparent, color-mix(in srgb, var(--color-lime) 28%, transparent), transparent)",
+        }}
+        animate={{ y: ["0%", "320%"], opacity: [0, 0.8, 0] }}
+        transition={{
+          duration: 11,
+          repeat: Infinity,
+          ease: "easeInOut",
+          repeatDelay: 2,
+        }}
       />
 
       {isHero && (

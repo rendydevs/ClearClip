@@ -1,8 +1,8 @@
 # ClearClip
 
-ClearClip menjernihkan video dan gambar yang sudah terlanjur dikompres, lalu mengirim hasilnya lewat WhatsApp. Pengguna membuka halaman web, memilih file asli, mengetik nomor WhatsApp tujuan, dan server memproses file itu lalu mengirim master HD beserta preview dari nomor WhatsApp yang tertaut di server.
+ClearClip meningkatkan kualitas video dan gambar yang sudah terlanjur dikompres agar unggahan di media sosial seperti Status WhatsApp dan TikTok terlihat lebih jernih. Pengguna membuka halaman web, memilih file asli, mengetik nomor WhatsApp tujuan, dan server memproses file itu lalu mengirim master HD beserta preview dari nomor WhatsApp yang tertaut di server.
 
-Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, antrean terdistribusi, verifikasi nomor, atau deployment produksi.
+Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac mini/VPS lewat tunnel. Belum ada PostgreSQL, antrean terdistribusi, atau verifikasi nomor.
 
 ![Tampilan landing page ClearClip](docs/screenshots/landing.png)
 
@@ -26,12 +26,16 @@ Saat ini bentuknya prototipe lokal yang sudah berjalan. Belum ada PostgreSQL, an
 - Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
 - Saat pengguna menekan tombol upload dengan form valid, muncul toast halus selama 4 detik berisi tips: unggah Status dengan cara **forward/teruskan** agar gambar atau video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah.
 - File di atas 3,5 MB di deployment Vercel tidak dikirim lewat body function Vercel. Browser meminta tiket upload bertanda tangan (berlaku 10 menit, sekali pakai) lalu mengunggah langsung ke server bot di Mac/VPS. File kecil tetap lewat proxy Next.js.
+- **Mode malam** dapat diubah lewat tombol bulan/matahari di header landing, upload, dan admin. Pilihan disimpan di `localStorage`, mengikuti preferensi sistem saat pertama dibuka, dan diterapkan sebelum halaman dilukis agar tidak berkedip.
+- Saat halaman dibuka pertama kali, loader **Motion** tiga detik menampilkan logo, progress bar, dan animasi latar sebelum halaman muncul. Scroll dikunci selama loader; pengguna `prefers-reduced-motion` tetap mendapat informasi loading tanpa animasi transform.
+- Latar landing memakai Motion lebih banyak: grid bergerak, bingkai melayang, cincin berputar, orb bercahaya, partikel, tanda plus, dan sapuan cahaya di hero/CTA, ditambah lapisan ambient di seksi Cara Kerja dan Mode Standar.
+- Kartu **Mode Standar** menampilkan persentase yang dihitung naik dengan Motion saat masuk viewport: Kecerahan 68%, Ketajaman 86%, Noise 74%.
 
 Yang belum:
 
 - Verifikasi kepemilikan nomor WhatsApp (OTP/consent).
 - Database PostgreSQL, antrean produksi, retensi otomatis, kuota penyimpanan.
-- Deployment produksi. Bagian [Vercel](#vercel) menjelaskan batasannya.
+- Bot yang selalu hidup di VPS/server, monitoring, dan hardening produksi. Bagian [Vercel](#vercel) menjelaskan pembagian web/bot.
 - Benchmark kualitas Status yang sistematis di beberapa perangkat.
 
 Peringatan: bot memakai sesi WhatsApp Web/QR lewat Baileys, bukan WhatsApp Business Platform resmi. Automasi seperti ini melanggar ketentuan WhatsApp dan bisa membuat nomor dibatasi atau dibanned. Gunakan nomor cadangan. Jalur resmi untuk produksi adalah Cloud API; risetnya ada di [docs/whatsapp-video-research.md](docs/whatsapp-video-research.md).
@@ -324,9 +328,12 @@ app/
   api/admin/connection/             status bot, QR, sambung ulang, reset sesi
 components/                         UI landing, upload, admin, ikon
   admin-connection.tsx              kartu koneksi dan QR di panel admin
+  light-ambient-backdrop.tsx        latar Motion untuk seksi terang/gelap
   motion-card.tsx                   masuk + hover kartu dengan Motion
   server-status.tsx                 badge status server di landing
+  site-loader.tsx                   loader Motion tiga detik saat halaman dibuka
   smooth-scroll.tsx                 Lenis + sinkronisasi GSAP ScrollTrigger
+  theme-toggle.tsx                  tombol mode malam/terang
   upload-tip-toast.tsx              toast tips Status 4 detik saat upload
   word-reveal.tsx                   judul per kata dengan GSAP + ScrollTrigger
 lib/
@@ -357,6 +364,8 @@ docs/screenshots/landing.png        tangkapan layar landing page
 - Warna, radius, dan easing diambil dari token `app/globals.css`; komponen tidak memakai hex langsung.
 - Animasi judul memakai GSAP 3 + ScrollTrigger lewat `components/word-reveal.tsx`. Kartu memakai Motion lewat `components/motion-card.tsx`, sementara komponen lain memakai `motion/react`. Tidak ada kata yang disembunyikan secara permanen: sebelum hidrasi dan tanpa JS, judul sudah ada di HTML dan terlihat.
 - Smooth scroll memakai Lenis lewat `components/smooth-scroll.tsx`, dijalankan dari ticker GSAP dan meneruskan setiap scroll ke `ScrollTrigger.update()`. `scroll-behavior: smooth` bawaan CSS dihapus agar tidak bentrok dengan Lenis; offset anchor mengikuti `scroll-padding-top: 6rem`.
+- Mode malam meng-override token warna di `app/globals.css` lewat `data-theme="dark"`; permukaan `bg-sand` diberi warna gelap dan semua aksesori lime/sage/cream tetap memakai tinta gelap agar tombol dan highlight terbaca. Preferensi tema diterapkan oleh skrip inline di `app/layout.tsx` sebelum paint.
+- Loader memakai state `data-site-loader`; tanpa JavaScript, aturan `<noscript>` menyembunyikannya agar konten tetap bisa dibaca.
 - Model AI dan venv tidak di-commit. Arsitektur `SRVGGNetCompact` di `wa/ai/upscale_video.py` mengikuti Real-ESRGAN (BSD-3-Clause).
 - PostgreSQL dan Vercel ada di rancangan awal ([docs/PRD.md](docs/PRD.md), [docs/architecture.md](docs/architecture.md)), tetapi prototipe ini memakai SQLite dan proses bot terpisah agar bisa diuji di satu mesin. Keputusan alur web + bot tertaut tercatat di [docs/whatsapp-video-research.md](docs/whatsapp-video-research.md).
 

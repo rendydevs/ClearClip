@@ -5,6 +5,7 @@ import { Logo } from "@/components/brand/logo";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
 import { SiteFooter } from "@/components/site-footer";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { isAdminPanelEnabled } from "@/lib/admin-auth";
 
 export const metadata: Metadata = {
@@ -35,7 +36,7 @@ export default function AdminPage() {
           >
             <Link
               href="/upload"
-              className="inline-flex min-h-11 items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+              className="hidden min-h-11 items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime sm:inline-flex"
             >
               Halaman unggah
               <ArrowRightIcon className="h-4 w-4" />
@@ -47,6 +48,7 @@ export default function AdminPage() {
               <ArrowLeftIcon className="h-4 w-4" />
               Beranda
             </Link>
+            <ThemeToggle />
           </nav>
         </div>
       </header>

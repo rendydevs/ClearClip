@@ -1,6 +1,7 @@
 "use client";
 
-import { motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { animate, motion, useInView, useReducedMotion } from "motion/react";
 
 const ROWS = [
   {
@@ -22,6 +23,35 @@ const ROWS = [
     level: 0.74,
   },
 ];
+
+function AnimatedPercent({ value, delay }: { value: number; delay: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.6 });
+  const reduceMotion = useReducedMotion();
+  const target = Math.round(value * 100);
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    if (!inView) return;
+    if (reduceMotion) {
+      setDisplay(target);
+      return;
+    }
+    const controls = animate(0, target, {
+      duration: 1.15,
+      delay,
+      ease: [0.16, 0.9, 0.2, 1],
+      onUpdate: (latest) => setDisplay(Math.round(latest)),
+    });
+    return () => controls.stop();
+  }, [inView, reduceMotion, target, delay]);
+
+  return (
+    <span ref={ref} aria-label={`${target}%`}>
+      {display}%
+    </span>
+  );
+}
 
 export function ProfilePanel() {
   return (
@@ -78,8 +108,10 @@ export function ProfilePanel() {
               </div>
               <div className="mt-2 flex justify-between font-mono text-[10px] uppercase leading-none tracking-[0.16em] text-sage/75">
                 <span>0</span>
-                <span>Auto</span>
-                <span>1</span>
+                <span className="text-cream">
+                  <AnimatedPercent value={row.level} delay={0.2 + index * 0.12} />
+                </span>
+                <span>100</span>
               </div>
             </div>
           </div>

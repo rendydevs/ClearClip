@@ -3,13 +3,14 @@ import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
 import { SiteFooter } from "@/components/site-footer";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { UploadForm } from "@/components/upload-form";
 import { WordReveal } from "@/components/word-reveal";
 
 export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
   description:
-    "Unggah video atau gambar asli dari perangkatmu, masukkan nomor WhatsApp, lalu terima hasil yang lebih jernih lewat WhatsApp. Video panjang dipecah dua bagian setelah persetujuanmu.",
+    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Unggah file asli, masukkan nomor WhatsApp, lalu terima hasil HD lewat WhatsApp. Video panjang dipecah dua bagian setelah persetujuanmu.",
 };
 
 const STEPS = [
@@ -50,6 +51,7 @@ export default function UploadPage() {
               <ArrowLeftIcon className="h-4 w-4" />
               Beranda
             </Link>
+            <ThemeToggle />
           </nav>
         </div>
       </header>
