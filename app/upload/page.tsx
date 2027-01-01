@@ -10,14 +10,14 @@ import { WordReveal } from "@/components/word-reveal";
 export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
   description:
-    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Format JPG, PNG, WebP, dan HEIC didukung. Unggah file asli, masukkan nomor WhatsApp, lalu terima hasil HD lewat WhatsApp.",
+    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Format JPG, PNG, WebP, dan HEIC didukung. Verifikasi nomor lewat WhatsApp sebelum mengirim, lalu terima hasil HD.",
   alternates: { canonical: "/upload" },
 };
 
 const STEPS = [
   {
-    title: "Pilih video atau gambar asli",
-    body: "Ambil file dari galeri perangkat. File dikirim langsung ke server ClearClip tanpa dikompresi WhatsApp.",
+    title: "Pilih file dan verifikasi nomor",
+    body: "Ambil file asli dari galeri. Sebelum diproses, kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip agar nomor tidak disalahgunakan.",
   },
   {
     title: "Server memproses",
@@ -81,9 +81,10 @@ export default function UploadPage() {
               />
               <p className="mt-5 max-w-[52ch] text-base leading-[1.65] text-sand/80">
                  Pilih video atau gambar dari perangkatmu, masukkan nomor
-                 WhatsApp tujuan, lalu biarkan server ClearClip memproses dan
-                 mengirim hasilnya lewat WhatsApp. Video yang lebih dari 90
-                 detik dipecah menjadi dua bagian setelah kamu setuju.
+                  WhatsApp tujuan, verifikasi nomor lewat pesan WhatsApp, lalu
+                  biarkan server ClearClip memproses dan mengirim hasilnya.
+                  Video yang lebih dari 90 detik dipecah menjadi dua bagian
+                  setelah kamu setuju.
               </p>
             </div>
 

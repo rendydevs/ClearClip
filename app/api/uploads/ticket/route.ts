@@ -1,8 +1,13 @@
-import { botBaseUrl, errorText, jsonError } from "@/lib/bot-api";
+import {
+  BotUnavailableError,
+  botBaseUrl,
+  botRequest,
+  errorText,
+  jsonError,
+} from "@/lib/bot-api";
 import {
   requestIp,
   uploadIpLimiter,
-  uploadPhoneLimiter,
 } from "@/lib/upload-limits";
 import { createUploadTicket } from "@/lib/upload-ticket";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp";
@@ -32,6 +37,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = (await request.json().catch(() => ({}))) as {
       phone?: unknown;
+      verificationToken?: unknown;
     };
     const phone = normalizeWhatsAppPhone(
       typeof body.phone === "string" ? body.phone : "",
@@ -42,13 +48,63 @@ export async function POST(request: Request): Promise<Response> {
         "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
       );
     }
+    const verificationToken =
+      typeof body.verificationToken === "string"
+        ? body.verificationToken
+        : "";
+    if (!verificationToken || verificationToken.length > 512) {
+      return Response.json(
+        {
+          error:
+            "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
+          code: "RECIPIENT_VERIFICATION_REQUIRED",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
 
-    const phoneQuota = uploadPhoneLimiter.consume(phone);
-    if (!phoneQuota.allowed) {
+    let statusResponse: Response;
+    try {
+      statusResponse = await botRequest(
+        "/api/recipient/verifications/status",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-clearclip-client-ip": requestIp(request),
+          },
+          body: JSON.stringify({ phone, verificationToken }),
+          signal: AbortSignal.timeout(8000),
+        },
+      );
+    } catch (error) {
+      if (error instanceof BotUnavailableError) {
+        return jsonError(503, error.message);
+      }
+      throw error;
+    }
+    if (!statusResponse.ok) {
+      console.error(
+        `[api/uploads/ticket] status verifikasi HTTP ${statusResponse.status}`,
+      );
       return jsonError(
-        429,
-        `Terlalu banyak unggahan untuk nomor ini. Coba lagi dalam ${Math.ceil(phoneQuota.retryAfterSeconds / 60)} menit.`,
-        { "Retry-After": String(phoneQuota.retryAfterSeconds) },
+        503,
+        "Status verifikasi nomor belum bisa diperiksa. Coba lagi nanti.",
+      );
+    }
+    const statusData = (await statusResponse.json().catch(() => ({}))) as {
+      status?: unknown;
+    };
+    if (statusData.status !== "verified") {
+      const message =
+        statusData.status === "pending"
+          ? "Verifikasi nomor belum selesai. Kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip."
+          : statusData.status === "expired"
+            ? "Verifikasi nomor sudah kedaluwarsa. Minta kode baru lalu kirim ulang dari WhatsApp nomor tujuan."
+            : "Verifikasi nomor tidak valid. Minta kode baru lalu kirim dari WhatsApp nomor tujuan.";
+      return Response.json(
+        { error: message, code: "RECIPIENT_VERIFICATION_REQUIRED" },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 

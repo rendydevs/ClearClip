@@ -9,6 +9,7 @@ import {
   extensionForImage,
   extensionForVideo,
   formatDuration,
+  formatWait,
   isAllowedSender,
   isDirectChatJid,
   isHeicLike,
@@ -17,6 +18,8 @@ import {
   normalizeJid,
   normalizePhone,
   normalizeWhatsAppPhone,
+  parseRecipientCommand,
+  phoneCandidatesFromJids,
   phoneToJid,
   senderNumber,
 } from "../lib/whatsapp";
@@ -187,5 +190,44 @@ describe("video metadata helpers", () => {
     expect(buildImagePreviewCaption()).toContain("Gambar");
     expect(buildImagePreviewCaption()).toContain("dokumen");
     expect(buildImageMasterCaption()).toContain("gambar");
+  });
+});
+
+describe("recipient verification command helpers", () => {
+  it("parses verification, STOP, and MULAI commands", () => {
+    expect(parseRecipientCommand("VERIFIKASI 123456")).toEqual({
+      kind: "verify",
+      code: "123456",
+    });
+    expect(parseRecipientCommand("  verifikasi   654321 ")).toEqual({
+      kind: "verify",
+      code: "654321",
+    });
+    expect(parseRecipientCommand("STOP")).toEqual({ kind: "stop" });
+    expect(parseRecipientCommand("berhenti")).toEqual({ kind: "stop" });
+    expect(parseRecipientCommand("MULAI")).toEqual({ kind: "resume" });
+    expect(parseRecipientCommand("start")).toEqual({ kind: "resume" });
+    expect(parseRecipientCommand("VERIFIKASI 12345")).toBeNull();
+    expect(parseRecipientCommand("halo bot")).toBeNull();
+  });
+
+  it("extracts phone-number JIDs but never treats a LID as a phone", () => {
+    expect(
+      phoneCandidatesFromJids([
+        "123456789012345@lid",
+        "628123456789:4@s.whatsapp.net",
+        "628123456789@c.us",
+        null,
+      ]),
+    ).toEqual(["628123456789"]);
+    expect(phoneCandidatesFromJids(["123456789012345@lid"])).toEqual([]);
+    expect(phoneCandidatesFromJids(["not-a-number@s.whatsapp.net"])).toEqual([]);
+  });
+
+  it("formats quota waits in seconds, minutes, and hours", () => {
+    expect(formatWait(45)).toBe("45 detik");
+    expect(formatWait(61)).toBe("2 menit");
+    expect(formatWait(3_600)).toBe("1 jam");
+    expect(formatWait(7_200)).toBe("2 jam");
   });
 });

@@ -2,7 +2,7 @@
 
 ClearClip meningkatkan kualitas video dan gambar yang sudah terlanjur dikompres agar unggahan di media sosial seperti Status WhatsApp dan TikTok terlihat lebih jernih. Pengguna membuka halaman web, memilih file asli, mengetik nomor WhatsApp tujuan, dan server memproses file itu lalu mengirim master HD beserta preview dari nomor WhatsApp yang tertaut di server.
 
-Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac mini/VPS lewat tunnel. Belum ada PostgreSQL, antrean terdistribusi, atau verifikasi nomor.
+Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac mini/VPS lewat tunnel. Belum ada PostgreSQL atau antrean terdistribusi.
 
 ![Tampilan landing page ClearClip](docs/screenshots/landing.png)
 
@@ -11,6 +11,8 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 - Landing page, halaman unggah (`/upload`), dan dashboard admin (`/admin`).
 - Upload video MP4/MOV/3GP/WebM maksimal 100 MB dan gambar JPG/PNG/WebP/HEIC maksimal 25 MB.
 - Validasi di server: format, ukuran, durasi, dan gambar benar-benar bisa dibaca.
+- **Opt-in wajib lewat WhatsApp:** sebelum upload diproses, nomor tujuan harus mengirim `VERIFIKASI <kode>` dari WhatsApp-nya sendiri ke bot. Setiap upload membawa token sesi yang terikat ke nomor tersebut, jadi bot tidak mengirim media ke nomor yang belum menghubungi bot.
+- Anti-spam persisten di bot: kuota per nomor, per IP (disimpan sebagai hash), dan global; cooldown antar-upload; blokir nomor lewat perintah `STOP`/`BERHENTI`. Nomor dapat mengaktifkan kembali dengan `MULAI`/`START`, lalu wajib verifikasi ulang.
 - Video sampai 90 detik diproses utuh. Video 90–180 detik dipecah dua bagian setelah pengguna mencentang persetujuan. Di atas 180 detik ditolak.
 - Pipeline FFmpeg: master 1080×1920, preview chat bila master lebih dari 15,8 MB, audio AAC.
 - Upscale AI Real-ESRGAN 4× untuk video low-res tertentu (opsional).
@@ -24,6 +26,7 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 - **Lenis** menangani smooth scroll di seluruh halaman. ScrollTrigger tetap tersinkron lewat `gsap.ticker`, anchor link memakai offset sticky header, dan Lenis mematikan smoothing saat `prefers-reduced-motion` aktif.
 - Landing page menampilkan **status server** (Online, Menunggu QR, Menyambung, Gangguan) beserta nama akun/server dari bot. Data diambil dari endpoint publik yang hanya berisi status dan nama, tanpa nomor atau isi chat.
 - Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
+- Panel admin memiliki kartu **Antrean pengiriman** untuk menjeda dan melanjutkan pengiriman hasil tanpa memutus sesi WhatsApp. Jeda darurat ini juga bisa dipaksa lewat `CLEARCLIP_PAUSE_SENDS=1`.
 - Saat pengguna menekan tombol upload dengan form valid, muncul toast halus selama 4 detik berisi tips: unggah Status dengan cara **forward/teruskan** agar gambar atau video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah.
 - File di atas 3,5 MB di deployment Vercel tidak dikirim lewat body function Vercel. Browser meminta tiket upload bertanda tangan (berlaku 10 menit, sekali pakai) lalu mengunggah langsung ke server bot di Mac/VPS. File kecil tetap lewat proxy Next.js.
 - **Mode malam** dapat diubah lewat tombol bulan/matahari di header landing, upload, dan admin. Pilihan disimpan di `localStorage`, mengikuti preferensi sistem saat pertama dibuka, dan diterapkan sebelum halaman dilukis agar tidak berkedip.
@@ -33,7 +36,6 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 
 Yang belum:
 
-- Verifikasi kepemilikan nomor WhatsApp (OTP/consent).
 - Database PostgreSQL, antrean produksi, retensi otomatis, kuota penyimpanan.
 - Bot yang selalu hidup di VPS/server, monitoring, dan hardening produksi. Bagian [Vercel](#vercel) menjelaskan pembagian web/bot.
 - Benchmark kualitas Status yang sistematis di beberapa perangkat.
@@ -44,7 +46,7 @@ Peringatan: bot memakai sesi WhatsApp Web/QR lewat Baileys, bukan WhatsApp Busin
 
 ```mermaid
 flowchart LR
-  U[Pengguna] -->|video atau gambar + nomor WA| W[Next.js /upload]
+  U[Pengguna] -->|media + nomor WA terverifikasi| W[Next.js /upload]
   W -->|POST /api/uploads| A[API Next.js]
   A -->|token internal| B[Bot lokal :3999]
   B -->|antrean SQLite| P[FFmpeg / sharp / Real-ESRGAN]
@@ -56,6 +58,16 @@ flowchart LR
 ```
 
 Next.js tidak membuka database secara langsung. Job dimiliki proses bot: upload diteruskan ke API internal di `127.0.0.1:3999`, bot menyimpan file, memproses, lalu mengirim lewat sesi WhatsApp yang sudah tertaut.
+
+## Verifikasi nomor
+
+Upload web memakai opt-in dua langkah. Verifikasi berjalan di bot karena hanya proses bot yang menerima pesan WhatsApp:
+
+1. Pengguna mengisi nomor di `/upload`, lalu menekan **Kirim kode verifikasi**. Web meminta bot membuat kode 6 digit (berlaku 10 menit) dan mengembalikan tautan `wa.me` berisi `VERIFIKASI <kode>`. Pembuatan kode **tidak mengirim pesan WhatsApp**.
+2. Nomor tujuan harus mengirim pesan tersebut ke nomor bot. Bot mencocokkan nomor pengirim dengan nomor yang didaftarkan dan kode yang masih berlaku.
+3. Bila cocok, sesi browser itu ditandai terverifikasi selama 30 menit. Upload wajib membawa token sesi; bot memeriksa kecocokan nomor + token, blokir, kuota, dan status jeda sebelum menerima job.
+
+Kode dan token disimpan sebagai hash di `storage/whatsapp/recipients.sqlite`. Token sesi bersifat acak dan tidak pernah dikirim ke browser pengguna lain. Permintaan kode baru tidak membatalkan kode pending milik sesi lain, sehingga orang lain tidak bisa memutus verifikasi korban hanya dengan meminta kode untuk nomor korban.
 
 ## Batas durasi Status WhatsApp
 
@@ -116,17 +128,18 @@ Token admin ada di `.env.local` (`ADMIN_TOKEN`). Token hanya diketik di halaman 
 ## Cara pakai
 
 1. Buka `/upload`. Pilih video atau gambar asli dari galeri/perangkat, bukan hasil forward WhatsApp.
-2. Isi nomor tujuan dengan format `0812...`, `62812...`, atau `+62812...`.
-3. Video 90–180 detik menampilkan kotak persetujuan. Centang dulu sebelum tombol proses aktif.
-4. Klik **Proses & Kirim ke WhatsApp**. Halaman menampilkan status: mengunggah, antre, memproses, mengirim, selesai.
-5. Bot mengirim ke nomor tujuan:
+2. Isi nomor tujuan dengan format `0812...`, `62812...`, atau `+62812...`, lalu klik **Kirim kode verifikasi**.
+3. Buka WhatsApp lewat tombol yang muncul dan kirim pesan `VERIFIKASI <kode>` dari nomor tujuan ke bot ClearClip. Tunggu sampai kartu verifikasi berubah menjadi **Terverifikasi**.
+4. Video 90–180 detik menampilkan kotak persetujuan. Centang dulu sebelum tombol proses aktif.
+5. Klik **Proses & Kirim ke WhatsApp**. Halaman menampilkan status: mengunggah, antre, memproses, mengirim, selesai.
+6. Bot mengirim ke nomor tujuan:
    - video: dokumen `ClearClip-HD-xxxx.mp4` atau `ClearClip-HD-xxxx-1.mp4` dan `-2.mp4`, lalu video preview;
    - gambar: dokumen JPG/PNG, lalu gambar preview.
-6. Untuk Status, unduh dokumen HD, simpan ke galeri, lalu unggah dari galeri.
+7. Untuk Status, unduh dokumen HD, simpan ke galeri, lalu unggah dari galeri.
 
 Saat tombol upload ditekan dengan form yang valid, muncul toast di bawah layar selama 4 detik: unggah Status dengan cara **forward atau teruskan** agar gambar/video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah. Toast bisa ditutup lebih awal dan hilang otomatis.
 
-Video yang dikirim lewat chat bot tetap dibatasi 90 detik; video lebih panjang dan gambar harus lewat halaman web. Admin bisa menghapus job beserta seluruh filenya.
+Nomor tujuan dapat mengirim `STOP` atau `BERHENTI` untuk berhenti menerima pesan ClearClip. Perintah `MULAI` atau `START` dari nomor yang sama membuka blokir, lalu nomor harus diverifikasi ulang. Video yang dikirim lewat chat bot tetap dibatasi 90 detik; video lebih panjang dan gambar harus lewat halaman web. Admin bisa menghapus job beserta seluruh filenya.
 
 ## Kualitas video dan gambar
 
@@ -165,7 +178,7 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 | `ADMIN_TOKEN` | token acak panjang | Wajib untuk login admin. Bila diisi minimal 16 karakter, panel aktif otomatis. |
 | `ADMIN_PANEL_ENABLED` | otomatis | `false` menyembunyikan `/admin` dan `/api/admin/*` dengan 404; `true` memaksa aktif. |
 | `CLEARCLIP_SERVER_NAME` | `ClearClip` | Nama server cadangan di badge status landing page saat nama akun WhatsApp belum diketahui. |
-| `UPLOAD_LIMIT_PER_HOUR_IP`, `UPLOAD_LIMIT_PER_HOUR_PHONE` | opsional | Rate limit in-memory per instance, bukan global. |
+| `UPLOAD_LIMIT_PER_HOUR_IP` | `30` | Filter awal in-memory per instance. Kuota utama ada di bot dan persisten. |
 | `CLEARCLIP_SITE_URL` | `https://www.clearclip.my.id` | Opsional. URL publik web untuk metadata canonical/Open Graph; isi hanya bila domain utama berubah. |
 
 `.env.local` tidak ikut ter-commit. Jangan meng-commit token ke repo.
@@ -176,7 +189,7 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 2. Arahkan domain itu ke `http://127.0.0.1:3999` lewat reverse proxy HTTPS atau tunnel. Bot tetap mendengarkan di loopback.
 3. Isi `WA_BOT_URL=https://bot.contoh.id` di Vercel.
 
-Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, dan `/api/admin/connection*`. Sebagian besar route bot butuh token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
+Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, `/api/admin/connection*`, `/api/recipient/verifications*`, dan `/api/admin/sending`. Route verifikasi, koneksi, dan kontrol jeda memerlukan token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
 
 Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel: nilainya harus URL HTTPS publik ke bot, bukan `http://127.0.0.1:3999`. Di sisi bot, daftarkan host tunnel itu di `WA_PUBLIC_HOSTS`. Setelah env diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
 
@@ -200,7 +213,7 @@ Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah
 
 - **Upload kecil lewat proxy.** File sampai 3,5 MB masih lewat `/api/uploads` di Vercel. File lebih besar memakai jalur langsung bertiket ke bot, jadi batas body function Vercel tidak berlaku untuk file besar. Kalau `WA_BOT_URL` belum publik atau origin Vercel belum masuk `CLEARCLIP_ALLOWED_ORIGINS`, upload besar akan gagal dengan pesan yang menjelaskan penyebabnya.
 - **Unduhan admin lewat proxy.** File besar diunduh lewat route Next.js yang meneruskan dari bot; di Vercel ini ikut terkena batas ukuran dan durasi fungsi.
-- **Bot harus tetap hidup.** Kalau Mac/tunnel mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
+- **Bot harus tetap hidup.** Kalau Mac/tunnel mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, verifikasi nomor dan upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
 
 Untuk jangka panjang, pertimbangkan bot di VPS yang selalu hidup dan tunnel bernama, atau Cloud API resmi dengan object storage. Untuk sementara, web di Vercel + tunnel bot ke Mac sudah memisahkan web dari komputer yang bisa mati.
 
@@ -212,6 +225,7 @@ Untuk jangka panjang, pertimbangkan bot di VPS yang selalu hidup dan tunnel bern
 - Kartu **Koneksi server** menampilkan status bot (`Terhubung`, `Menunggu QR`, `Menyambung ulang`, `Sesi diganti`, dan lainnya), nama serta nomor bot, waktu tersambung, dan error terakhir.
 - Saat bot membutuhkan QR, kartu menampilkan QR tersebut langsung di panel admin. QR diambil lewat endpoint admin bertoken dan berganti otomatis.
 - **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak menghapus job maupun file.
+- Kartu **Antrean pengiriman** menjeda atau melanjutkan pengiriman hasil upload dan video dari WhatsApp. Saat dijeda, bot tetap membalas verifikasi dan perintah STOP/MULAI, tetapi upload baru ditolak dan job yang belum terkirim menunggu. Bila `CLEARCLIP_PAUSE_SENDS=1` aktif di environment, tombol lanjutkan dinonaktifkan sampai variabel itu dihapus dan bot di-restart.
 - Kalau proses bot mati, panel tidak bisa menghidupkannya dari web; nyalakan lagi proses `npm run wa:bot` di server/VPS. Kartu koneksi akan menampilkan pesan bahwa bot tidak bisa dihubungi.
 - Riwayat menampilkan sumber (web/WhatsApp), jenis media, status, nomor tujuan, durasi, ukuran, dan jumlah bagian.
 - Tombol **Unduh HD** mengunduh master per bagian lewat `/api/admin/jobs/<id>/file?part=N`. Gambar memakai ekstensi JPG/PNG sesuai hasil.
@@ -224,6 +238,7 @@ Struktur penyimpanan:
 ```text
 .wa-auth/session.sqlite                     sesi WhatsApp (rahasia, mode 0600)
 storage/whatsapp/jobs.sqlite                antrean dan status job
+storage/whatsapp/recipients.sqlite          verifikasi nomor, blokir, kuota, sakelar jeda
 storage/whatsapp/jobs/<id>/input.*          file asli
 storage/whatsapp/jobs/<id>/enhanced.jpg     master gambar
 storage/whatsapp/jobs/<id>/enhanced.mp4     master video satu bagian
@@ -238,10 +253,13 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 - Panel admin aktif bila `ADMIN_TOKEN` (min. 16 karakter) terisi, kecuali `ADMIN_PANEL_ENABLED=false`. Tanpa token, API admin fail-closed dengan 503. Perbandingan token constant-time, halaman admin `noindex`.
 - `CLEARCLIP_INTERNAL_TOKEN` melindungi API bot. Token ini hanya dipakai server Next.js dan tidak pernah dikirim ke browser. Nilai di bawah 16 karakter ditolak.
 - Panel bot hanya mendengarkan di `127.0.0.1:3999`, menolak header `Host` asing, dan mengirim header keamanan (CSP, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `nosniff`). QR hilang setelah WhatsApp tertaut.
-- Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job dan API koneksi bertoken, bukan panel/QR loopback.
-- Endpoint koneksi bot (`/api/admin/connection*`) dilindungi token internal. Di sisi web, semua route admin memeriksa token admin. Aksi reset sesi memutus perangkat tertaut, menghapus file sesi lokal, lalu meminta QR baru; hanya bisa dilakukan pemegang token admin.
-- Endpoint publik `/api/server-status` hanya mengembalikan status koneksi, nama akun/server, dan waktu cek. Nomor bot, QR, dan data chat tidak pernah dikirim ke halaman publik.
-- Upload memakai rate limit in-memory: bawaan 30 per jam per IP dan 10 per jam per nomor. Ini bukan pengganti rate limit persisten.
+- Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job, koneksi, verifikasi, dan kontrol jeda yang memerlukan token internal, bukan panel/QR loopback.
+- Endpoint koneksi bot (`/api/admin/connection*`) dan kontrol jeda (`/api/admin/sending`) dilindungi token internal. Di sisi web, semua route admin memeriksa token admin. Aksi reset sesi memutus perangkat tertaut, menghapus file sesi lokal, lalu meminta QR baru; hanya bisa dilakukan pemegang token admin.
+- Endpoint publik `/api/server-status` hanya mengembalikan status koneksi, nama akun/server, dan waktu cek. Nomor bot ditampilkan pada langkah verifikasi agar pengguna bisa mengirim kode opt-in; QR dan data chat tetap tidak dikirim ke web.
+- **Verifikasi opt-in:** kode 6 digit dibuat di bot dan ditampilkan di web lewat tautan `wa.me`; bot tidak mengirim kode apa pun lewat WhatsApp. Nomor tujuan harus mengirim `VERIFIKASI <kode>` dari WhatsApp-nya sendiri. Kode berlaku 10 menit. Token sesi acak 256-bit terikat ke nomor, disimpan sebagai hash, dan wajib dibawa saat upload. Permintaan kode baru tidak membatalkan kode pending sesi lain.
+- **Kuota persisten:** cooldown 10 menit, 3 job/24 jam per nomor, 10 job/24 jam per IP (hash), dan 50 job/24 jam global. Diperiksa di bot, termasuk untuk upload langsung, dan tetap berlaku setelah restart. Pembuatan kode verifikasi dibatasi 5 permintaan/15 menit per IP dan 200/jam global; tidak ada batas per nomor agar orang lain tidak bisa menghabiskan kuota verifikasi korban.
+- **Blokir dan jeda:** `STOP`/`BERHENTI` memasukkan nomor ke blocklist; job antre/siap kirim untuk nomor itu dibatalkan tanpa dikirim. `MULAI`/`START` membuka blokir dan mewajibkan verifikasi ulang. Sakelar jeda admin menghentikan pengiriman hasil tanpa memutus sesi.
+- Filter awal web tetap memakai rate limit in-memory 30 per jam per IP. Ini hanya lapisan awal; kuota utama ada di bot.
 - Nama file pengguna tidak dipakai sebagai path. File disimpan di folder ber-ID UUID dengan nama tetap.
 - Perintah FFmpeg dijalankan tanpa shell dan dengan batas waktu.
 - File dan folder sensitif dibuat dengan mode `0600`/`0700`.
@@ -249,10 +267,11 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 
 Yang masih terbuka:
 
-- Nomor tujuan belum diverifikasi OTP. Pengguna bisa mengetik nomor siapa pun. Jangan buka endpoint upload ke publik sebelum ada verifikasi/opt-in.
+- Verifikasi memakai pesan masuk WhatsApp, belum OTP/Cloud API, dan belum memakai CAPTCHA/Turnstile.
 - Panel bot tidak punya login aplikasi; siapa pun yang bisa memakai akun OS ini saat bot menunggu QR bisa membukanya.
 - Belum ada retensi otomatis. File tersimpan sampai admin menghapusnya.
 - Belum ada antivirus atau pemeriksaan lanjutan selain validasi tipe dan decode oleh FFmpeg/`sharp`.
+- Belum ada monitoring atau alert otomatis untuk lonjakan penyalahgunaan; sakelar jeda masih manual.
 
 ## Variabel lingkungan
 
@@ -281,16 +300,28 @@ Batas media:
 | `WA_MAX_IMAGE_MB` | `25` | Batas ukuran gambar. |
 | `WA_IMAGE_MAX_EDGE` | `1920` | Sisi terpanjang maksimum hasil gambar. |
 | `WA_IMAGE_MIN_LONG_EDGE` | `1080` | Sisi terpanjang minimum hasil gambar (gambar kecil di-upscale). |
-| `UPLOAD_LIMIT_PER_HOUR_IP` | `30` | Kuota upload per IP per jam. |
-| `UPLOAD_LIMIT_PER_HOUR_PHONE` | `10` | Kuota upload per nomor tujuan per jam. |
+| `UPLOAD_LIMIT_PER_HOUR_IP` | `30` | Filter awal upload per IP per jam di web (in-memory per instance). |
+
+Anti-spam dan verifikasi nomor (berlaku di bot):
+
+| Variabel | Bawaan | Fungsi |
+|---|---|---|
+| `RECIPIENT_CODE_TTL_MINUTES` | `10` | Masa berlaku kode `VERIFIKASI`. |
+| `RECIPIENT_CONSENT_TTL_MINUTES` | `30` | Masa berlaku token upload setelah nomor terverifikasi. |
+| `UPLOAD_COOLDOWN_SECONDS_PHONE` | `600` | Jeda minimum antar-job untuk nomor yang sama. |
+| `UPLOAD_LIMIT_PER_DAY_PHONE` | `3` | Batas job per nomor per 24 jam. |
+| `UPLOAD_LIMIT_PER_DAY_IP` | `10` | Batas job per IP per 24 jam (IP disimpan sebagai hash). |
+| `UPLOAD_LIMIT_PER_DAY_GLOBAL` | `50` | Batas job global per 24 jam. |
+| `CLEARCLIP_PAUSE_SENDS` | nonaktif | `1`/`true` memaksa pengiriman hasil dijeda sejak bot start. Admin tetap bisa menjeda tanpa variabel ini. |
+| `WA_RECIPIENT_DB` | `storage/whatsapp/recipients.sqlite` | Lokasi database verifikasi/blokir/kuota. |
 
 Bot dan pemrosesan:
 
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
-| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job dan koneksi lewat tunnel. |
+| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job, koneksi, verifikasi, dan kontrol jeda lewat tunnel. |
 | `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin web yang boleh melakukan upload langsung ke bot (isi origin Vercel dan domain kustom). |
-| `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. |
+| `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. Bila diisi, verifikasi dan STOP/MULAI dari nomor lain ikut diabaikan. |
 | `WA_TARGET_SIZE_MB` | `15.0` | Target ukuran preview chat. |
 | `WA_HARD_MAX_SIZE_MB` | `15.8` | Batas keras preview. |
 | `WA_MAX_VIDEO_KBPS` | `8000` | Bitrate maksimum preview. |
@@ -326,7 +357,7 @@ npm run lint
 npm run build
 ```
 
-Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption bagian dan klasifikasi gambar), job store (termasuk media gambar, split, persetujuan), rate limiter, tiket upload bertanda tangan, dan auth admin (termasuk auto-aktif lewat token serta 404 saat panel dimatikan). Total 40 tes.
+Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption, klasifikasi gambar/HEIC, dan perintah verifikasi), job store, rate limiter, tiket upload, auth admin, pipeline HEIC, serta `RecipientStore` (verifikasi, blokir, kuota, dan sakelar jeda). Total 53 tes.
 
 ## Struktur
 
@@ -337,12 +368,16 @@ app/
   admin/page.tsx                    dashboard admin (404 bila mati)
   api/uploads/route.ts              upload → bot
   api/uploads/ticket/route.ts       tiket upload langsung untuk file besar
+  api/verify/start/route.ts         minta kode verifikasi nomor
+  api/verify/status/route.ts        cek status verifikasi sesi
   api/server-status/route.ts        status publik untuk badge landing
   api/jobs/[id]/route.ts            status job publik (UUID)
   api/admin/jobs/                   riwayat, unduh per bagian, hapus, cleanup
   api/admin/connection/             status bot, QR, sambung ulang, reset sesi
+  api/admin/sending/                jeda/lanjutkan pengiriman hasil
 components/                         UI landing, upload, admin, ikon
   admin-connection.tsx              kartu koneksi dan QR di panel admin
+  admin-sending-control.tsx         kartu jeda antrean pengiriman
   light-ambient-backdrop.tsx        latar Motion untuk seksi terang/gelap
   motion-card.tsx                   masuk + hover kartu dengan Motion
   server-status.tsx                 badge status server di landing
@@ -356,12 +391,15 @@ lib/
   bot-api.ts                        klien server → bot
   admin-auth.ts                     gate admin + verifikasi token
   rate-limit.ts                     limiter upload
-  upload-limits.ts                  kuota upload bersama (proxy + tiket)
+  upload-limits.ts                  filter awal rate limit IP di web
   upload-ticket.ts                  tiket upload HMAC sekali pakai
 wa/
   bot.ts                            sesi WhatsApp, antrean, pengiriman
   jobs-api.ts                       API internal bot
   connection-api.ts                 API koneksi bot (token internal)
+  recipient-api.ts                  API verifikasi nomor + kontrol jeda
+  recipient-store.ts                SQLite verifikasi, blokir, kuota, jeda
+  client-ip.ts                      ekstraksi + hash IP untuk kuota
   panel.ts                          panel lokal + API token
   processor.ts                      pipeline FFmpeg + AI + preview
   image-processor.ts                pipeline gambar sharp
@@ -387,7 +425,7 @@ docs/screenshots/landing.png        tangkapan layar landing page
 ## Langkah berikutnya
 
 1. Uji pengiriman dokumen HD dan preview ke beberapa nomor nyata, termasuk video dua bagian, lalu ukur hasil setelah diunggah ke Status.
-2. Tambah verifikasi nomor (OTP/consent) dan rate limit persisten.
+2. Tambahkan CAPTCHA/Turnstile, monitoring, dan alert otomatis untuk lonjakan penyalahgunaan; pertimbangkan Cloud API resmi untuk produksi.
 3. Pindahkan job store ke PostgreSQL, tambahkan retensi otomatis dan kuota.
 4. Rapikan deployment: Next.js + bot di VPS, atau upload langsung ke object storage dengan worker terpisah; jangka panjang pakai Cloud API resmi.
 5. Tambah observability: log terstruktur, metrik waktu proses, retry pengiriman.

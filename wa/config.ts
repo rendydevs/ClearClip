@@ -50,6 +50,10 @@ function parseAllowlist(raw: string | undefined): string[] {
 }
 
 const projectRoot = process.cwd();
+const storageDir = path.resolve(
+  projectRoot,
+  process.env.WA_STORAGE_DIR || "storage/whatsapp",
+);
 const statusSegmentSeconds = intFromEnv("WA_STATUS_SEGMENT_SECONDS", 90, 1);
 const maxVideoParts = 2;
 const configuredMaxDuration = intFromEnv(
@@ -65,10 +69,10 @@ const maxVideoDurationSeconds = Math.min(
 export const config = {
   /** Public name shown on the landing page when no WhatsApp account name is available. */
   serverName: process.env.CLEARCLIP_SERVER_NAME?.trim() || "ClearClip",
-  storageDir: path.resolve(
-    projectRoot,
-    process.env.WA_STORAGE_DIR || "storage/whatsapp",
-  ),
+  storageDir,
+  recipientDbPath: process.env.WA_RECIPIENT_DB
+    ? path.resolve(projectRoot, process.env.WA_RECIPIENT_DB)
+    : path.join(storageDir, "recipients.sqlite"),
   authDbPath: path.resolve(
     projectRoot,
     process.env.WA_AUTH_DB || ".wa-auth/session.sqlite",
@@ -83,6 +87,18 @@ export const config = {
   maxImageBytes: intFromEnv("WA_MAX_IMAGE_MB", 25, 1) * 1024 * 1024,
   imageMaxLongEdge: intFromEnv("WA_IMAGE_MAX_EDGE", 1920, 512),
   imageUpscaleFloor: intFromEnv("WA_IMAGE_MIN_LONG_EDGE", 1080, 256),
+  /** Anti-abuse / recipient verification settings. */
+  uploadCooldownSeconds: intFromEnv("UPLOAD_COOLDOWN_SECONDS_PHONE", 600, 0),
+  uploadLimitPerDayPhone: intFromEnv("UPLOAD_LIMIT_PER_DAY_PHONE", 3, 1),
+  uploadLimitPerDayIp: intFromEnv("UPLOAD_LIMIT_PER_DAY_IP", 10, 1),
+  uploadLimitPerDayGlobal: intFromEnv("UPLOAD_LIMIT_PER_DAY_GLOBAL", 50, 1),
+  recipientCodeTtlMs:
+    intFromEnv("RECIPIENT_CODE_TTL_MINUTES", 10, 1) * 60_000,
+  recipientConsentTtlMs:
+    intFromEnv("RECIPIENT_CONSENT_TTL_MINUTES", 30, 1) * 60_000,
+  pauseSendsByDefault: ["1", "true"].includes(
+    (process.env.CLEARCLIP_PAUSE_SENDS ?? "").trim().toLowerCase(),
+  ),
   /** Decimal MB; default leaves margin below the 16 MB video-message cap. */
   targetSizeBytes: Math.floor(
     floatFromEnv("WA_TARGET_SIZE_MB", 15.0, 1) * 1_000_000,

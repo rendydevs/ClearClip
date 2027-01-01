@@ -8,7 +8,6 @@ import {
 import {
   requestIp,
   uploadIpLimiter,
-  uploadPhoneLimiter,
 } from "@/lib/upload-limits";
 import { classifyMedia, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 
@@ -87,18 +86,20 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const phoneQuota = uploadPhoneLimiter.consume(phone);
-    if (!phoneQuota.allowed) {
+    const verificationTokenRaw = form.get("verificationToken");
+    const verificationToken =
+      typeof verificationTokenRaw === "string" ? verificationTokenRaw : "";
+    if (!verificationToken) {
       return jsonError(
-        429,
-        `Terlalu banyak unggahan untuk nomor ini. Coba lagi dalam ${Math.ceil(phoneQuota.retryAfterSeconds / 60)} menit.`,
-        { "Retry-After": String(phoneQuota.retryAfterSeconds) },
+        403,
+        "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
       );
     }
 
     const outbound = new FormData();
     outbound.append("phone", phone);
     outbound.append("file", video, fileName);
+    outbound.append("verificationToken", verificationToken);
     outbound.append(
       "splitConsent",
       form.get("splitConsent") === "true" ? "true" : "false",
@@ -108,6 +109,7 @@ export async function POST(request: Request): Promise<Response> {
     try {
       upstream = await botRequest("/api/jobs", {
         method: "POST",
+        headers: { "x-clearclip-client-ip": ip },
         body: outbound,
       });
     } catch (error) {

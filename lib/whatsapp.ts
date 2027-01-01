@@ -56,12 +56,49 @@ export function isAllowedSender(jid: string, allowlist: string[]): boolean {
   });
 }
 
+export function phoneCandidatesFromJids(
+  jids: Array<string | null | undefined>,
+): string[] {
+  const phones = new Set<string>();
+  for (const jid of jids) {
+    if (!jid) continue;
+    const [, server] = jid.split("@");
+    if (!server || !/^(s\.whatsapp\.net|c\.us)$/i.test(server)) continue;
+    const phone = normalizeWhatsAppPhone(senderNumber(jid));
+    if (phone) phones.add(phone);
+  }
+  return [...phones];
+}
+
+export type RecipientCommand =
+  | { kind: "verify"; code: string }
+  | { kind: "stop" }
+  | { kind: "resume" };
+
+export function parseRecipientCommand(
+  text?: string | null,
+): RecipientCommand | null {
+  const value = (text ?? "").trim();
+  if (/^(stop|berhenti|unsubscribe)$/i.test(value)) return { kind: "stop" };
+  if (/^(mulai|start)$/i.test(value)) return { kind: "resume" };
+  const verify = /^verifikasi\s+(\d{6})$/i.exec(value);
+  if (verify) return { kind: "verify", code: verify[1] };
+  return null;
+}
+
 export function formatDuration(seconds: number): string {
   const safe =
     Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
   const minutes = Math.floor(safe / 60);
   const remainder = safe % 60;
   return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+}
+
+export function formatWait(seconds: number): string {
+  const safe = Math.max(1, Math.ceil(seconds));
+  if (safe >= 3600) return `${Math.ceil(safe / 3600)} jam`;
+  if (safe >= 60) return `${Math.ceil(safe / 60)} menit`;
+  return `${safe} detik`;
 }
 
 /**

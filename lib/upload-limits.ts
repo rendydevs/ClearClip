@@ -10,11 +10,6 @@ export const uploadIpLimiter = new RateLimiter(
   60 * 60 * 1000,
 );
 
-export const uploadPhoneLimiter = new RateLimiter(
-  limitFromEnv("UPLOAD_LIMIT_PER_HOUR_PHONE", 10),
-  60 * 60 * 1000,
-);
-
 export function requestIp(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for");
   return (

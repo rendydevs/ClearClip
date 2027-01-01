@@ -12,10 +12,16 @@ import type { JobRecord, JobStore } from "./job-store";
 import type { BotState } from "./state";
 import { handleConnectionApi, isConnectionApiPath } from "./connection-api";
 import { handleJobsApi } from "./jobs-api";
+import {
+  handleRecipientApi,
+  isRecipientApiPath,
+} from "./recipient-api";
+import type { RecipientStore } from "./recipient-store";
 
 export interface PanelDeps {
   getState: () => BotState;
   store: JobStore;
+  recipientStore: RecipientStore;
   restartConnection: () => Promise<void>;
   resetConnection: () => Promise<void>;
 }
@@ -535,7 +541,8 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
       url.pathname.startsWith("/api/jobs/") ||
       url.pathname.startsWith("/api/admin/jobs");
     const isConnectionApi = isConnectionApiPath(url.pathname);
-    if (!loopback && !isJobsApi && !isConnectionApi) {
+    const isRecipientApi = isRecipientApiPath(url.pathname);
+    if (!loopback && !isJobsApi && !isConnectionApi && !isRecipientApi) {
       // A tunnel only exposes the token-protected APIs, never the QR panel.
       sendJson(response, 404, { error: "Tidak ditemukan." });
       return;
@@ -570,6 +577,18 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
         response,
         url,
         store: deps.store,
+        recipientStore: deps.recipientStore,
+      });
+      if (handled) return;
+    }
+
+    if (isRecipientApi) {
+      const handled = await handleRecipientApi({
+        request,
+        response,
+        url,
+        getState: deps.getState,
+        recipientStore: deps.recipientStore,
       });
       if (handled) return;
     }

@@ -24,6 +24,8 @@ import {
   isAllowedSender,
   isDirectChatJid,
   isVideoLike,
+  parseRecipientCommand,
+  phoneCandidatesFromJids,
   senderNumber,
 } from "../lib/whatsapp";
 import { config } from "./config";
@@ -32,6 +34,7 @@ import { JobStore, type JobRecord } from "./job-store";
 import { startPanel, type PanelHandle } from "./panel";
 import { checkFfmpeg, probeVideo, processVideo } from "./processor";
 import { processImage } from "./image-processor";
+import { RecipientStore } from "./recipient-store";
 import type { BotState } from "./state";
 
 // Keep the linked-device session, user media, and job database private to this OS user.
@@ -54,6 +57,18 @@ type IncomingKind =
 
 const logger = pino({ level: process.env.WA_LOG_LEVEL || "warn" });
 const store = new JobStore(path.join(config.storageDir, "jobs.sqlite"));
+const recipientStore = new RecipientStore(config.recipientDbPath);
+
+const STOP_TEXT =
+  "Nomor Anda sudah dihentikan dari ClearClip. Balas MULAI jika ingin mengaktifkan kembali.";
+const RESUME_TEXT =
+  "ClearClip diaktifkan kembali untuk nomor ini. Silakan verifikasi nomor lagi di halaman unggah.";
+const VERIFY_OK_TEXT =
+  "Nomor berhasil diverifikasi. Silakan kembali ke halaman unggah ClearClip untuk melanjutkan.";
+const VERIFY_FAILED_TEXT =
+  "Kode verifikasi tidak valid atau sudah kedaluwarsa.";
+const SENDING_PAUSED_TEXT =
+  "Pengiriman hasil sedang dijeda sementara. Coba lagi nanti.";
 
 const state: BotState = {
   status: "starting",
@@ -81,6 +96,26 @@ const helpCooldown = new Map<string, number>();
 
 function setState(patch: Partial<BotState>): void {
   Object.assign(state, patch);
+}
+
+function sendingPaused(): boolean {
+  return recipientStore.isSendingPaused(config.pauseSendsByDefault);
+}
+
+function isJobRecipientBlocked(job: JobRecord): boolean {
+  const jids = [job.chatJid, job.senderJid];
+  return (
+    phoneCandidatesFromJids(jids).some((phone) =>
+      recipientStore.isBlockedPhone(phone),
+    ) || jids.some((jid) => recipientStore.isBlockedJid(jid))
+  );
+}
+
+function extractMessageText(normalized: NormalizedMessage): string | null {
+  if (typeof normalized.conversation === "string") {
+    return normalized.conversation;
+  }
+  return normalized.extendedTextMessage?.text ?? null;
 }
 
 function classifyMessage(normalized: NormalizedMessage): IncomingKind {
@@ -353,9 +388,17 @@ async function processQueuedJob(job: JobRecord): Promise<void> {
 
 async function drainReadyJobs(): Promise<void> {
   for (;;) {
-    if (!socket || state.status !== "open") return;
+    if (!socket || state.status !== "open" || sendingPaused()) return;
     const job = store.claimNextReady();
     if (!job) return;
+    if (isJobRecipientBlocked(job)) {
+      store.markFailed(
+        job.id,
+        "Dibatalkan: nomor tujuan memilih berhenti menerima pesan.",
+      );
+      console.warn(`[wa] ${job.id} dibatalkan karena nomor tujuan memilih berhenti`);
+      continue;
+    }
 
     try {
       if (config.testSkipSend) {
@@ -385,8 +428,17 @@ async function drain(): Promise<void> {
   draining = true;
   try {
     for (;;) {
+      if (sendingPaused()) break;
       const job = store.claimNextQueued();
       if (!job) break;
+      if (isJobRecipientBlocked(job)) {
+        store.markFailed(
+          job.id,
+          "Dibatalkan: nomor tujuan memilih berhenti menerima pesan.",
+        );
+        console.warn(`[wa] ${job.id} dibatalkan karena nomor tujuan memilih berhenti`);
+        continue;
+      }
       await processQueuedJob(job);
     }
     await drainReadyJobs();
@@ -495,11 +547,68 @@ async function handleMessage(
   if (!normalized) return;
 
   state.lastMessageAt = new Date().toISOString();
+  const text = extractMessageText(normalized);
+  const command = parseRecipientCommand(text);
+  const senderPhones = phoneCandidatesFromJids(senderCandidates);
+  const senderPhone = senderPhones[0] ?? null;
+  const senderBlocked =
+    senderPhones.some((phone) => recipientStore.isBlockedPhone(phone)) ||
+    senderCandidates.some((jid) => recipientStore.isBlockedJid(jid));
+
+  if (senderBlocked) {
+    if (command?.kind === "resume") {
+      recipientStore.unblockRecipient({
+        phone: senderPhone,
+        jids: senderCandidates,
+      });
+      await safeSendText(chatJid, RESUME_TEXT);
+    }
+    return;
+  }
+
+  if (command?.kind === "stop") {
+    recipientStore.blockRecipient({
+      phone: senderPhone,
+      jids: senderCandidates,
+      now: Date.now(),
+      reason: "STOP WhatsApp",
+    });
+    await safeSendText(chatJid, STOP_TEXT);
+    return;
+  }
+
+  if (command?.kind === "verify" && senderPhone) {
+    const verified = recipientStore.verifyCode({
+      phone: senderPhone,
+      code: command.code,
+      now: Date.now(),
+      consentTtlMs: config.recipientConsentTtlMs,
+    });
+    if (verified) {
+      await safeSendText(chatJid, VERIFY_OK_TEXT);
+    } else {
+      // Avoid turning wrong-code attempts into an outbound message flood.
+      const now = Date.now();
+      const last = helpCooldown.get(chatJid) ?? 0;
+      if (now - last >= 20_000) {
+        helpCooldown.set(chatJid, now);
+        await safeSendText(chatJid, VERIFY_FAILED_TEXT);
+      }
+    }
+    return;
+  }
+
+  if (command?.kind === "resume") return;
+
   const kind = classifyMessage(normalized);
 
   if (kind.kind === "ignore") return;
   if (kind.kind === "text" || kind.kind === "media-help") {
     await maybeSendHelp(chatJid);
+    return;
+  }
+  if (sendingPaused()) {
+    await safeSendText(chatJid, SENDING_PAUSED_TEXT);
     return;
   }
 
@@ -907,6 +1016,11 @@ async function shutdown(signal: string): Promise<void> {
   } catch {
     // ignore
   }
+  try {
+    recipientStore.close();
+  } catch {
+    // ignore
+  }
   process.exit(0);
 }
 
@@ -930,6 +1044,7 @@ async function main(): Promise<void> {
   panel = await startPanel({
     getState: () => state,
     store,
+    recipientStore,
     restartConnection,
     resetConnection,
   });
@@ -954,6 +1069,11 @@ main().catch((error: unknown) => {
   console.error(`[wa] fatal: ${errorMessage(error)}`);
   try {
     store.close();
+  } catch {
+    // ignore
+  }
+  try {
+    recipientStore.close();
   } catch {
     // ignore
   }

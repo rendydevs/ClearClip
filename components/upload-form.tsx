@@ -31,6 +31,20 @@ const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const DIRECT_UPLOAD_THRESHOLD = 3_500_000;
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
+type VerificationPhase =
+  | "idle"
+  | "starting"
+  | "waiting"
+  | "verified"
+  | "error";
+
+interface VerificationSession {
+  phone: string;
+  token: string;
+  code: string;
+  botNumber: string;
+  waMeUrl: string;
+}
 
 const PROGRESS_STEPS = [
   "Mengunggah file",
@@ -55,16 +69,19 @@ function stepFor(phase: Phase, jobStatus: string | null): number {
 async function submitUpload({
   file,
   phone,
+  verificationToken,
   splitConsent,
 }: {
   file: File;
   phone: string;
+  verificationToken: string;
   splitConsent: boolean;
 }): Promise<Response> {
   const buildForm = () => {
     const form = new FormData();
     form.append("file", file);
     form.append("phone", phone);
+    form.append("verificationToken", verificationToken);
     form.append("splitConsent", splitConsent ? "true" : "false");
     return form;
   };
@@ -73,7 +90,7 @@ async function submitUpload({
     const ticketResponse = await fetch("/api/uploads/ticket", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, verificationToken }),
     });
     if (ticketResponse.ok) {
       const ticketData = (await ticketResponse.json().catch(() => ({}))) as {
@@ -120,6 +137,13 @@ export function UploadForm() {
     "video" | "image" | null
   >(null);
   const [phone, setPhone] = useState("");
+  const [verification, setVerification] =
+    useState<VerificationSession | null>(null);
+  const [verificationPhase, setVerificationPhase] =
+    useState<VerificationPhase>("idle");
+  const [verificationError, setVerificationError] = useState<string | null>(
+    null,
+  );
   const [phase, setPhase] = useState<Phase>("idle");
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<string | null>(null);
@@ -147,9 +171,13 @@ export function UploadForm() {
   const consentRequired = serverConsentRequired || needsSplit;
   const durationKnown =
     mediaKind === "image" || duration !== null || serverConsentRequired;
+  const verificationConfirmed =
+    verificationPhase === "verified" &&
+    verification?.phone === normalizedPhone;
   const canSubmit =
     Boolean(file) &&
     Boolean(normalizedPhone) &&
+    verificationConfirmed &&
     !busy &&
     !durationTooLong &&
     durationKnown &&
@@ -164,6 +192,123 @@ export function UploadForm() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (verificationPhase !== "waiting" || !verification) return;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/verify/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: verification.phone,
+            verificationToken: verification.token,
+          }),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          status?: string;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (!response.ok) {
+          throw new Error(data.error || "Status verifikasi gagal diperiksa.");
+        }
+        if (data.status === "verified") {
+          setVerificationError(null);
+          setVerificationPhase("verified");
+          return;
+        }
+        if (data.status === "expired" || data.status === "invalid") {
+          setVerificationError(
+            data.status === "expired"
+              ? "Kode verifikasi sudah kedaluwarsa. Minta kode baru."
+              : "Sesi verifikasi tidak valid. Minta kode baru.",
+          );
+          setVerificationPhase("error");
+          return;
+        }
+        timer = window.setTimeout(poll, 2500);
+      } catch (pollError) {
+        if (cancelled) return;
+        setVerificationError(
+          pollError instanceof Error
+            ? pollError.message
+            : "Status verifikasi gagal diperiksa.",
+        );
+        setVerificationPhase("error");
+      }
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [verificationPhase, verification]);
+
+  function resetVerification() {
+    setVerification(null);
+    setVerificationPhase("idle");
+    setVerificationError(null);
+  }
+
+  async function startVerification() {
+    if (!normalizedPhone || busy || verificationPhase === "starting") return;
+    setVerificationError(null);
+    setVerificationPhase("starting");
+    try {
+      const response = await fetch("/api/verify/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: normalizedPhone }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        verificationToken?: string;
+        code?: string;
+        botNumber?: string;
+        waMeUrl?: string;
+        error?: string;
+      };
+      if (
+        !response.ok ||
+        !data.verificationToken ||
+        !data.code ||
+        !data.botNumber ||
+        !data.waMeUrl
+      ) {
+        throw new Error(data.error || "Gagal membuat kode verifikasi.");
+      }
+      setVerification({
+        phone: normalizedPhone,
+        token: data.verificationToken,
+        code: data.code,
+        botNumber: data.botNumber,
+        waMeUrl: data.waMeUrl,
+      });
+      setVerificationPhase("waiting");
+    } catch (startError) {
+      setVerification(null);
+      setVerificationPhase("error");
+      setVerificationError(
+        startError instanceof Error
+          ? startError.message
+          : "Gagal membuat kode verifikasi.",
+      );
+    }
+  }
+
+  function handlePhoneChange(next: string) {
+    setPhone(next);
+    if (
+      verification &&
+      normalizeWhatsAppPhone(next) !== verification.phone
+    ) {
+      resetVerification();
+    }
+  }
 
   function hideUploadTip() {
     if (tipTimerRef.current !== null) {
@@ -250,6 +395,7 @@ export function UploadForm() {
   function resetForm() {
     hideUploadTip();
     releasePreview();
+    resetVerification();
     setFile(null);
     setPreviewUrl(null);
     setDuration(null);
@@ -334,6 +480,16 @@ export function UploadForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || !normalizedPhone || busy) return;
+    if (
+      verificationPhase !== "verified" ||
+      !verification ||
+      verification.phone !== normalizedPhone
+    ) {
+      setError(
+        "Verifikasi nomor WhatsApp terlebih dahulu. Kirim kode verifikasi dari nomor tujuan ke bot ClearClip.",
+      );
+      return;
+    }
     if (mediaKind === "video" && duration === null && !serverConsentRequired) {
       setError("Durasi video belum terbaca. Tunggu preview selesai dimuat.");
       return;
@@ -361,6 +517,7 @@ export function UploadForm() {
       const response = await submitUpload({
         file,
         phone,
+        verificationToken: verification.token,
         splitConsent:
           mediaKind === "video" && consentRequired && splitConsent,
       });
@@ -379,6 +536,13 @@ export function UploadForm() {
         return;
       }
       if (!response.ok || !data.jobId) {
+        if (
+          response.status === 403 &&
+          (data.code === "RECIPIENT_VERIFICATION_REQUIRED" ||
+            data.code === "RECIPIENT_OPTED_OUT")
+        ) {
+          resetVerification();
+        }
         throw new Error(data.error || "Upload gagal. Coba lagi.");
       }
       setJobId(data.jobId);
@@ -636,8 +800,8 @@ export function UploadForm() {
             autoComplete="tel"
             placeholder="08123456789 atau +628123456789"
             value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            disabled={busy}
+            onChange={(event) => handlePhoneChange(event.target.value)}
+            disabled={busy || verificationPhase === "starting"}
             aria-invalid={Boolean(phone) && !normalizedPhone}
             aria-describedby="upload-phone-help"
             className="h-12 w-full rounded-btn border border-rule bg-paper px-4 text-base text-ink placeholder:text-muted/80 transition-colors duration-300 ease-standard focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25 disabled:opacity-60"
@@ -647,7 +811,7 @@ export function UploadForm() {
             className="mt-2 text-xs leading-relaxed text-muted"
           >
             Hasil diproses dikirim dari nomor WhatsApp server ke nomor ini.
-            Kamu tidak perlu chat ke bot.
+            Sebelum mengirim, verifikasi bahwa nomor ini benar milikmu.
           </p>
           {phone && !normalizedPhone && (
             <p className="mt-2 text-sm text-orange">
@@ -655,6 +819,115 @@ export function UploadForm() {
               dengan kode negara (+62…).
             </p>
           )}
+          <div className="mt-4 rounded-btn border border-rule/60 bg-paper p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-soft">
+                  Verifikasi nomor
+                </p>
+                <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-ink-soft">
+                  Nomor tujuan harus mengirim kode verifikasi ke bot ClearClip
+                  lewat WhatsApp. Ini mencegah pengiriman ke nomor yang tidak
+                  meminta.
+                </p>
+              </div>
+              {verificationPhase === "verified" && (
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-pill bg-charcoal px-2.5 font-mono text-[9px] uppercase tracking-[0.12em] text-lime">
+                  <CheckIcon className="h-3 w-3" />
+                  Terverifikasi
+                </span>
+              )}
+            </div>
+
+            {verificationPhase === "waiting" && verification ? (
+              <div className="mt-4" aria-live="polite">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="rounded-btn border border-rule bg-sand px-3 py-2 font-mono text-base font-semibold tracking-[0.14em] text-ink">
+                    VERIFIKASI {verification.code}
+                  </code>
+                  <a
+                    href={verification.waMeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-btn bg-lime px-4 text-xs font-semibold text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                  >
+                    Buka WhatsApp &amp; kirim kode
+                    <ArrowRightIcon className="h-4 w-4" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void startVerification()}
+                    disabled={busy}
+                    className="inline-flex h-10 items-center justify-center rounded-btn border border-rule bg-sand px-3.5 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
+                  >
+                    Kirim kode baru
+                  </button>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-muted">
+                  Kirim pesan yang sudah terisi dari nomor tujuan ke bot{" "}
+                  <span className="font-mono text-ink">
+                    +{verification.botNumber}
+                  </span>
+                  . Setelah pesan terkirim, halaman ini akan otomatis
+                  mengenali verifikasi.
+                </p>
+                <p className="mt-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.1em] text-ink-soft">
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 animate-spin rounded-pill border-2 border-ink/25 border-t-ink"
+                  />
+                  Menunggu verifikasi dari WhatsApp…
+                </p>
+              </div>
+            ) : verificationPhase === "verified" ? (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-btn border border-ink/20 bg-sand px-3.5 py-3">
+                <p className="flex items-start gap-2 text-sm leading-relaxed text-ink">
+                  <CheckIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                  Nomor terverifikasi. Tombol kirim sudah aktif.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void startVerification()}
+                  disabled={busy}
+                  className="inline-flex h-9 items-center justify-center rounded-btn border border-rule bg-paper px-3 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
+                >
+                  Verifikasi ulang
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void startVerification()}
+                  disabled={
+                    !normalizedPhone ||
+                    busy ||
+                    verificationPhase === "starting"
+                  }
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-btn border border-rule bg-sand px-4 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {verificationPhase === "starting"
+                    ? "Menyiapkan kode…"
+                    : verificationPhase === "error"
+                      ? "Minta kode baru"
+                      : "Kirim kode verifikasi"}
+                </button>
+                {!normalizedPhone && (
+                  <p className="text-xs text-muted">
+                    Masukkan nomor yang valid untuk mulai verifikasi.
+                  </p>
+                )}
+              </div>
+            )}
+            {verificationError && (
+              <p
+                role="alert"
+                className="mt-3 text-sm leading-relaxed text-orange"
+              >
+                {verificationError}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 

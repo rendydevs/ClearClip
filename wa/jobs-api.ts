@@ -8,14 +8,17 @@ import {
   extensionForImage,
   extensionForVideo,
   formatDuration,
+  formatWait,
   normalizeWhatsAppPhone,
   phoneToJid,
 } from "../lib/whatsapp";
+import { directClientIp, hashClientIp, internalClientIp } from "./client-ip";
 import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import { probeVideo } from "./processor";
 import { probeImage } from "./image-processor";
+import type { QuotaDecision, RecipientStore } from "./recipient-store";
 import { verifyUploadTicket } from "../lib/upload-ticket";
 
 class HttpError extends Error {
@@ -121,6 +124,67 @@ function jobDirectory(id: string): string {
   return path.join(config.storageDir, "jobs", id);
 }
 
+function quotaMessage(decision: QuotaDecision): string {
+  const wait = formatWait(decision.retryAfterSeconds ?? 60);
+  switch (decision.reason) {
+    case "cooldown":
+      return `Nomor ini baru saja mengunggah. Tunggu ${wait} sebelum mengunggah lagi.`;
+    case "phone_limit":
+      return `Batas unggahan harian untuk nomor ini sudah tercapai. Coba lagi dalam ${wait}.`;
+    case "ip_limit":
+      return `Batas unggahan harian dari koneksi ini sudah tercapai. Coba lagi dalam ${wait}.`;
+    case "global_limit":
+      return `Server sedang mencapai batas unggahan harian. Coba lagi dalam ${wait}.`;
+    default:
+      return "Batas unggahan sementara tercapai. Coba lagi nanti.";
+  }
+}
+
+function assertRecipientVerified({
+  recipientStore,
+  phone,
+  verificationToken,
+}: {
+  recipientStore: RecipientStore;
+  phone: string;
+  verificationToken: string;
+}): void {
+  if (!verificationToken || verificationToken.length > 512) {
+    throw new HttpError(
+      403,
+      "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
+      "RECIPIENT_VERIFICATION_REQUIRED",
+    );
+  }
+  if (recipientStore.isBlockedPhone(phone)) {
+    throw new HttpError(
+      403,
+      "Nomor ini sudah berhenti menerima pesan ClearClip. Balas MULAI ke bot untuk mengaktifkan kembali.",
+      "RECIPIENT_OPTED_OUT",
+    );
+  }
+  const result = recipientStore.verificationStatus({
+    phone,
+    token: verificationToken,
+    now: Date.now(),
+  });
+  if (result.status === "verified") return;
+  if (result.status === "pending") {
+    throw new HttpError(
+      403,
+      "Verifikasi nomor belum selesai. Kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip.",
+      "RECIPIENT_VERIFICATION_REQUIRED",
+    );
+  }
+  throw new HttpError(
+    403,
+    result.status === "expired"
+      ? "Verifikasi nomor sudah kedaluwarsa. Minta kode baru lalu kirim ulang dari WhatsApp nomor tujuan."
+      : "Verifikasi nomor tidak valid. Minta kode baru lalu kirim dari WhatsApp nomor tujuan.",
+    "RECIPIENT_VERIFICATION_REQUIRED",
+  );
+}
+
 function publicJob(job: JobRecord) {
   const messages: Record<string, string> = {
     receiving: "Media sedang diunggah ke server.",
@@ -147,11 +211,13 @@ async function handleUpload({
   request,
   response,
   store,
+  recipientStore,
   direct,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
   store: JobStore;
+  recipientStore: RecipientStore;
   direct: boolean;
 }): Promise<void> {
   const contentType = request.headers["content-type"];
@@ -166,6 +232,13 @@ async function handleUpload({
     declared > maxBodyBytes
   ) {
     throw new HttpError(413, "Ukuran upload melebihi batas server.");
+  }
+  if (recipientStore.isSendingPaused(config.pauseSendsByDefault)) {
+    throw new HttpError(
+      503,
+      "Pengiriman sedang dijeda oleh admin. Coba lagi nanti.",
+      "SENDING_PAUSED",
+    );
   }
 
   const body = await readBody(request, maxBodyBytes);
@@ -190,6 +263,13 @@ async function handleUpload({
       "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
     );
   }
+  const verificationTokenRaw = form.get("verificationToken");
+  assertRecipientVerified({
+    recipientStore,
+    phone,
+    verificationToken:
+      typeof verificationTokenRaw === "string" ? verificationTokenRaw : "",
+  });
 
   if (direct) {
     const ticket = form.get("ticket");
@@ -292,6 +372,33 @@ async function handleUpload({
           "SPLIT_CONSENT_REQUIRED",
         );
       }
+    }
+
+    if (recipientStore.isSendingPaused(config.pauseSendsByDefault)) {
+      throw new HttpError(
+        503,
+        "Pengiriman sedang dijeda oleh admin. Coba lagi nanti.",
+        "SENDING_PAUSED",
+      );
+    }
+    const quota = recipientStore.consumeJobQuota({
+      phone,
+      ipHash: hashClientIp(
+        direct
+          ? directClientIp(request)
+          : internalClientIp(request),
+      ),
+      jobId,
+      now: Date.now(),
+      limits: {
+        cooldownMs: config.uploadCooldownSeconds * 1000,
+        phonePerDay: config.uploadLimitPerDayPhone,
+        ipPerDay: config.uploadLimitPerDayIp,
+        globalPerDay: config.uploadLimitPerDayGlobal,
+      },
+    });
+    if (!quota.allowed) {
+      throw new HttpError(429, quotaMessage(quota), "UPLOAD_QUOTA_EXCEEDED");
     }
 
     store.createReceivingJob({
@@ -397,11 +504,13 @@ export async function handleJobsApi({
   response,
   url,
   store,
+  recipientStore,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
   url: URL;
   store: JobStore;
+  recipientStore: RecipientStore;
 }): Promise<boolean> {
   const pathname = url.pathname;
   const isJobs = pathname === "/api/jobs" || pathname.startsWith("/api/jobs/");
@@ -420,7 +529,13 @@ export async function handleJobsApi({
     }
 
     if (method === "POST" && (pathname === "/api/jobs" || isDirectUpload)) {
-      await handleUpload({ request, response, store, direct: isDirectUpload });
+      await handleUpload({
+        request,
+        response,
+        store,
+        recipientStore,
+        direct: isDirectUpload,
+      });
       return true;
     }
 
