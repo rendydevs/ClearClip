@@ -18,31 +18,32 @@ const dmMono = DM_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ClearClip — Video buram, jadi jernih.",
+  title: "ClearClip — Video & gambar buram, jadi jernih.",
   description:
-    "ClearClip menajamkan detail dan mengurangi noise video dari galeri HP-mu. Unggah, biarkan AI memprosesnya, lalu bandingkan dan simpan sebagai MP4 H.264.",
+    "ClearClip menajamkan detail dan mengurangi noise video serta gambar dari galeri HP-mu. Unggah lewat web, terima hasil HD lewat WhatsApp. Video 90–180 detik dipecah dua bagian setelah persetujuan.",
   applicationName: "ClearClip",
   keywords: [
     "AI video enhancer",
     "penjernih video",
+    "penjernih gambar",
+    "enhance foto",
     "video status WhatsApp",
-    "video TikTok",
     "upgrade resolusi video",
     "denoise video",
   ],
   openGraph: {
-    title: "ClearClip — Video buram, jadi jernih.",
+    title: "ClearClip — Video & gambar buram, jadi jernih.",
     description:
-      "Penjernih video bertenaga AI untuk video dari galeri HP. Satu mode standar, tanpa daftar akun.",
+      "Penjernih video dan gambar untuk Status WhatsApp. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
     type: "website",
     locale: "id_ID",
     siteName: "ClearClip",
   },
   twitter: {
     card: "summary_large_image",
-    title: "ClearClip — Video buram, jadi jernih.",
+    title: "ClearClip — Video & gambar buram, jadi jernih.",
     description:
-      "Penjernih video bertenaga AI untuk video dari galeri HP. Satu mode standar, tanpa daftar akun.",
+      "Penjernih video dan gambar untuk Status WhatsApp. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
   },
   robots: {
     index: true,

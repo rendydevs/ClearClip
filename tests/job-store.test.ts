@@ -103,4 +103,84 @@ describe("JobStore", () => {
     expect(store.getJob("job-web")).toBeNull();
     expect(store.deleteJob("job-web")).toBe(false);
   });
+
+  it("stores image jobs without a duration", () => {
+    store.createReceivingJob({
+      ...BASE_JOB,
+      id: "job-image",
+      messageId: "web:job-image",
+      source: "web",
+      originalName: "foto.jpg",
+      mediaType: "image",
+    });
+    store.markQueued(
+      "job-image",
+      "jobs/job-image/input.jpg",
+      "image/jpeg",
+      1234,
+      null,
+    );
+    store.markReady(
+      "job-image",
+      "jobs/job-image/enhanced.jpg",
+      5000,
+      null,
+    );
+    const job = store.getJob("job-image");
+    expect(job?.mediaType).toBe("image");
+    expect(job?.parts).toBe(1);
+    expect(job?.durationSeconds).toBeNull();
+    expect(job?.outputPath).toBe("jobs/job-image/enhanced.jpg");
+  });
+
+  it("stores split consent and per-part outputs", () => {
+    store.createReceivingJob({
+      ...BASE_JOB,
+      id: "job-split",
+      messageId: "web:job-split",
+      source: "web",
+      mediaType: "video",
+      parts: 2,
+      splitConsent: true,
+    });
+    const created = store.getJob("job-split");
+    expect(created?.parts).toBe(2);
+    expect(created?.splitConsent).toBe(true);
+
+    const parts = [
+      {
+        outputPath: "jobs/job-split/part-1/enhanced-1.mp4",
+        outputBytes: 1000,
+        sendPath: "jobs/job-split/part-1/enhanced-1.mp4",
+        sendBytes: 1000,
+        durationSeconds: 50,
+      },
+      {
+        outputPath: "jobs/job-split/part-2/enhanced-2.mp4",
+        outputBytes: 2000,
+        sendPath: "jobs/job-split/part-2/chat-2.mp4",
+        sendBytes: 1500,
+        durationSeconds: 49.5,
+      },
+    ];
+    store.markQueued(
+      "job-split",
+      "jobs/job-split/input.mp4",
+      "video/mp4",
+      5000,
+      99.5,
+    );
+    store.markReady(
+      "job-split",
+      parts[0].outputPath,
+      3000,
+      99.5,
+      parts[0].sendPath,
+      JSON.stringify(parts),
+    );
+    const ready = store.getJob("job-split");
+    expect(ready?.partsJson).toBe(JSON.stringify(parts));
+    expect(ready?.outputBytes).toBe(3000);
+    expect(ready?.durationSeconds).toBe(99.5);
+  });
 });

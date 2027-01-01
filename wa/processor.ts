@@ -4,7 +4,7 @@ import { mkdir, readdir, rm, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
-import { computeVideoBitrateKbps, formatDuration } from "../lib/whatsapp";
+import { computeVideoBitrateKbps } from "../lib/whatsapp";
 
 interface ProbeStream {
   codec_type?: string;
@@ -42,6 +42,10 @@ export interface ProcessVideoOptions {
   inputPath: string;
   workDir: string;
   outputPath: string;
+  /** Start offset in the original input (for splitting long videos). */
+  startSeconds?: number;
+  /** Length of this output segment. Defaults to the remaining duration. */
+  segmentDurationSeconds?: number;
 }
 
 export interface ProcessVideoResult {
@@ -280,18 +284,21 @@ async function encodeMasterWithFfmpeg({
   filter,
   hasAudio,
   timeLimitSeconds,
+  startSeconds,
 }: {
   inputPath: string;
   outputPath: string;
   filter: string;
   hasAudio: boolean;
   timeLimitSeconds: number;
+  startSeconds: number;
 }): Promise<void> {
   const args = [
     "-y",
     "-hide_banner",
     "-loglevel",
     "error",
+    ...(startSeconds > 0.01 ? ["-ss", startSeconds.toFixed(3)] : []),
     "-i",
     inputPath,
     "-vf",
@@ -357,11 +364,13 @@ async function encodeMasterWithAi({
   outputPath,
   probe,
   timeLimitSeconds,
+  startSeconds,
 }: {
   inputPath: string;
   outputPath: string;
   probe: VideoProbe;
   timeLimitSeconds: number;
+  startSeconds: number;
 }): Promise<void> {
   await runCommand(
     config.aiPython,
@@ -381,6 +390,8 @@ async function encodeMasterWithAi({
       String(config.targetFps),
       "--duration",
       String(timeLimitSeconds),
+      "--start",
+      String(startSeconds),
       "--audio",
       probe.hasAudio ? "1" : "0",
       "--ffmpeg",
@@ -513,6 +524,8 @@ export async function processVideo({
   inputPath,
   workDir,
   outputPath,
+  startSeconds = 0,
+  segmentDurationSeconds,
 }: ProcessVideoOptions): Promise<ProcessVideoResult> {
   const startedAt = Date.now();
   await mkdir(workDir, { recursive: true });
@@ -521,22 +534,32 @@ export async function processVideo({
   if (input.durationSeconds < 0.2) {
     throw new UserFacingError("Video terlalu pendek untuk diproses.");
   }
-  if (input.durationSeconds > config.maxDurationSeconds + 0.25) {
+
+  const safeStart = Math.min(
+    Math.max(0, Number.isFinite(startSeconds) ? startSeconds : 0),
+    input.durationSeconds,
+  );
+  const available = Math.max(0, input.durationSeconds - safeStart);
+  const requested = segmentDurationSeconds ?? available;
+  if (requested > config.statusSegmentSeconds + 0.25) {
     throw new UserFacingError(
-      `Durasi video ${formatDuration(input.durationSeconds)} melebihi batas ${config.maxDurationSeconds} detik. Potong dulu videonya lalu kirim ulang.`,
+      `Satu bagian video maksimal ${config.statusSegmentSeconds} detik.`,
     );
   }
-
   const effectiveDuration = Math.min(
-    input.durationSeconds,
-    config.maxDurationSeconds,
+    requested,
+    available,
+    config.statusSegmentSeconds,
   );
+  if (effectiveDuration < 0.2) {
+    throw new UserFacingError("Bagian video terlalu pendek untuk diproses.");
+  }
   const filter = buildVideoFilter(input);
   const aiMode = config.aiUpscale;
   const aiDeps = aiDependenciesAvailable();
   const aiEligible =
     input.displayHeight <= config.aiHeightThreshold &&
-    input.durationSeconds <= config.aiMaxSeconds;
+    effectiveDuration <= config.aiMaxSeconds;
   let aiUpscaled = false;
 
   if (aiMode === "force" && !aiDeps) {
@@ -554,7 +577,8 @@ export async function processVideo({
         inputPath,
         outputPath,
         probe: input,
-        timeLimitSeconds: config.maxDurationSeconds,
+        timeLimitSeconds: effectiveDuration,
+        startSeconds: safeStart,
       });
       aiUpscaled = true;
     } catch (error) {
@@ -572,7 +596,8 @@ export async function processVideo({
       outputPath,
       filter,
       hasAudio: input.hasAudio,
-      timeLimitSeconds: config.maxDurationSeconds,
+      timeLimitSeconds: effectiveDuration,
+      startSeconds: safeStart,
     });
   }
 
@@ -605,7 +630,7 @@ export async function processVideo({
         workDir,
         videoKbps: kbps,
         hasAudio: masterProbe.hasAudio,
-        timeLimitSeconds: config.maxDurationSeconds,
+        timeLimitSeconds: effectiveDuration,
       });
       await cleanupPassLogs(workDir);
 
@@ -650,7 +675,7 @@ export async function processVideo({
     sendPath,
     sendBytes,
     videoKbps,
-    durationSeconds: Math.min(masterProbe.durationSeconds, config.maxDurationSeconds),
+    durationSeconds: masterProbe.durationSeconds,
     input,
     output: masterProbe,
     preview: previewProbe,

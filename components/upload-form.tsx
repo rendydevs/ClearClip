@@ -10,8 +10,8 @@ import {
 } from "react";
 import { cn } from "@/lib/cn";
 import {
+  classifyMedia,
   formatDuration,
-  isVideoLike,
   normalizeWhatsAppPhone,
 } from "@/lib/whatsapp";
 import {
@@ -21,14 +21,16 @@ import {
   UploadIcon,
 } from "@/components/icons";
 
-const MAX_DURATION_SECONDS = 60;
-const MAX_FILE_BYTES = 100 * 1024 * 1024;
+const STATUS_SEGMENT_SECONDS = 90;
+const MAX_VIDEO_SECONDS = 180;
+const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 type Phase = "idle" | "uploading" | "processing" | "done" | "error";
 
 const PROGRESS_STEPS = [
-  "Mengunggah video",
-  "Memproses video",
+  "Mengunggah file",
+  "Memproses media",
   "Mengirim ke WhatsApp",
   "Selesai",
 ];
@@ -50,6 +52,12 @@ export function UploadForm() {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
+  const [splitConsent, setSplitConsent] = useState(false);
+  const [serverConsentRequired, setServerConsentRequired] = useState(false);
+  const [jobParts, setJobParts] = useState(1);
+  const [jobMediaType, setJobMediaType] = useState<
+    "video" | "image" | null
+  >(null);
   const [phone, setPhone] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [jobId, setJobId] = useState<string | null>(null);
@@ -61,14 +69,27 @@ export function UploadForm() {
   const previewUrlRef = useRef<string | null>(null);
 
   const normalizedPhone = normalizeWhatsAppPhone(phone);
+  const mediaKind = file ? classifyMedia(file.type, file.name) : null;
   const busy = phase === "uploading" || phase === "processing";
   const durationTooLong =
-    duration !== null && duration > MAX_DURATION_SECONDS + 0.25;
+    mediaKind === "video" &&
+    duration !== null &&
+    duration > MAX_VIDEO_SECONDS + 0.25;
+  const needsSplit =
+    mediaKind === "video" &&
+    duration !== null &&
+    duration > STATUS_SEGMENT_SECONDS + 0.25 &&
+    !durationTooLong;
+  const consentRequired = serverConsentRequired || needsSplit;
+  const durationKnown =
+    mediaKind === "image" || duration !== null || serverConsentRequired;
   const canSubmit =
     Boolean(file) &&
     Boolean(normalizedPhone) &&
     !busy &&
     !durationTooLong &&
+    durationKnown &&
+    (!consentRequired || splitConsent) &&
     phase !== "done";
 
   useEffect(() => {
@@ -91,21 +112,25 @@ export function UploadForm() {
           status?: string;
           message?: string;
           error?: string;
+          mediaType?: "video" | "image";
+          parts?: number;
         };
         if (cancelled) return;
         if (!response.ok) {
-          throw new Error(data.error || "Gagal memeriksa status video.");
+          throw new Error(data.error || "Gagal memeriksa status media.");
         }
 
         setJobStatus(data.status ?? null);
         setStatusMessage(data.message ?? null);
+        if (data.mediaType) setJobMediaType(data.mediaType);
+        if (typeof data.parts === "number") setJobParts(data.parts);
         if (data.status === "completed") {
           setPhase("done");
           return;
         }
         if (data.status === "failed") {
           setPhase("error");
-          setError(data.message || "Video gagal diproses. Silakan coba lagi.");
+          setError(data.message || "Media gagal diproses. Silakan coba lagi.");
           return;
         }
       } catch (pollError) {
@@ -114,7 +139,7 @@ export function UploadForm() {
           setError(
             pollError instanceof Error
               ? pollError.message
-              : "Gagal memeriksa status video.",
+              : "Gagal memeriksa status media.",
           );
           return;
         }
@@ -141,6 +166,10 @@ export function UploadForm() {
     setFile(null);
     setPreviewUrl(null);
     setDuration(null);
+    setSplitConsent(false);
+    setServerConsentRequired(false);
+    setJobParts(1);
+    setJobMediaType(null);
     setPhone("");
     setPhase("idle");
     setJobId(null);
@@ -166,20 +195,29 @@ export function UploadForm() {
       setDuration(null);
       return;
     }
-    if (!isVideoLike(next.type, next.name)) {
+    const nextKind = classifyMedia(next.type, next.name);
+    if (!nextKind) {
       releasePreview();
       setFile(null);
       setPreviewUrl(null);
       setDuration(null);
-      setError("Format video harus MP4, MOV, 3GP, atau WebM.");
+      setError(
+        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+      );
       return;
     }
-    if (next.size > MAX_FILE_BYTES) {
+    const sizeLimit =
+      nextKind === "image" ? MAX_IMAGE_BYTES : MAX_VIDEO_BYTES;
+    if (next.size > sizeLimit) {
       releasePreview();
       setFile(null);
       setPreviewUrl(null);
       setDuration(null);
-      setError("Ukuran video melebihi batas 100 MB.");
+      setError(
+        nextKind === "image"
+          ? "Ukuran gambar melebihi batas 25 MB."
+          : "Ukuran video melebihi batas 100 MB.",
+      );
       return;
     }
 
@@ -189,6 +227,10 @@ export function UploadForm() {
     setPreviewUrl(url);
     setFile(next);
     setDuration(null);
+    setSplitConsent(false);
+    setServerConsentRequired(false);
+    setJobParts(1);
+    setJobMediaType(nextKind);
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -205,19 +247,37 @@ export function UploadForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || !normalizedPhone || busy) return;
+    if (mediaKind === "video" && duration === null && !serverConsentRequired) {
+      setError("Durasi video belum terbaca. Tunggu preview selesai dimuat.");
+      return;
+    }
     if (durationTooLong) {
-      setError("Durasi video melebihi batas 60 detik. Potong dulu videonya.");
+      setError(
+        "Durasi video melebihi batas 180 detik (2 bagian × 90 detik). Potong dulu videonya.",
+      );
+      return;
+    }
+    if (consentRequired && !splitConsent) {
+      setError(
+        "Centang persetujuan agar video dapat dibagi menjadi dua bagian.",
+      );
       return;
     }
 
     setPhase("uploading");
     setError(null);
     setJobStatus(null);
-    setStatusMessage("Mengunggah video ke server…");
+    setStatusMessage("Mengunggah file ke server…");
 
     const form = new FormData();
-    form.append("video", file);
+    form.append("file", file);
     form.append("phone", phone);
+    form.append(
+      "splitConsent",
+      mediaKind === "video" && consentRequired && splitConsent
+        ? "true"
+        : "false",
+    );
 
     try {
       const response = await fetch("/api/uploads", {
@@ -227,13 +287,23 @@ export function UploadForm() {
       const data = (await response.json().catch(() => ({}))) as {
         jobId?: string;
         error?: string;
+        code?: string;
       };
+      if (response.status === 422 && data.code === "SPLIT_CONSENT_REQUIRED") {
+        setServerConsentRequired(true);
+        setPhase("error");
+        setError(
+          data.error ||
+            "Video lebih dari 90 detik dan akan dibagi menjadi dua bagian. Centang persetujuan lalu kirim ulang.",
+        );
+        return;
+      }
       if (!response.ok || !data.jobId) {
         throw new Error(data.error || "Upload gagal. Coba lagi.");
       }
       setJobId(data.jobId);
       setJobStatus("queued");
-      setStatusMessage("Video masuk antrean pemrosesan.");
+      setStatusMessage("File masuk antrean pemrosesan.");
       setPhase("processing");
     } catch (submitError) {
       setPhase("error");
@@ -244,6 +314,8 @@ export function UploadForm() {
       );
     }
   }
+
+  const doneIsImage = (jobMediaType ?? mediaKind) === "image";
 
   if (phase === "done") {
     return (
@@ -258,10 +330,27 @@ export function UploadForm() {
           Selesai. Cek WhatsApp Anda.
         </h2>
         <p className="mt-4 max-w-[52ch] text-[15px] leading-relaxed text-ink-soft">
-          File master HD dikirim sebagai <strong>dokumen</strong> di chat
-          WhatsApp. Unduh dan simpan ke galeri untuk kualitas terbaik. Video
-          preview juga dikirim di chat yang sama agar mudah ditonton atau
-          di-forward.
+          {doneIsImage ? (
+            <>
+              Gambar HD dikirim sebagai <strong>dokumen</strong> di chat
+              WhatsApp. Unduh dan simpan ke galeri. Gambar preview juga dikirim
+              di chat yang sama.
+            </>
+          ) : jobParts > 1 ? (
+            <>
+              Video dikirim dalam <strong>{jobParts} bagian berurutan</strong>{" "}
+              (masing-masing maksimal 90 detik) agar bisa diunggah sebagai
+              Status. Setiap bagian dikirim sebagai dokumen HD dan video
+              preview.
+            </>
+          ) : (
+            <>
+              File master HD dikirim sebagai <strong>dokumen</strong> di chat
+              WhatsApp. Unduh dan simpan ke galeri untuk kualitas terbaik.
+              Video preview juga dikirim di chat yang sama agar mudah ditonton
+              atau di-forward.
+            </>
+          )}
         </p>
         <p className="mt-4 max-w-[52ch] text-xs leading-relaxed text-muted">
           Kualitas akhir saat diunggah ke Status tetap mengikuti kompresi
@@ -272,7 +361,7 @@ export function UploadForm() {
           onClick={resetForm}
           className="mt-7 inline-flex h-12 items-center justify-center gap-2 rounded-btn bg-charcoal px-5 text-sm font-medium text-cream transition-colors duration-300 ease-standard hover:bg-void focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink active:translate-y-px"
         >
-          Unggah video lain
+          Unggah media lain
           <ArrowRightIcon className="h-4 w-4" />
         </button>
       </div>
@@ -292,11 +381,11 @@ export function UploadForm() {
             Form unggah
           </p>
           <h2 className="mt-3 font-display text-[clamp(1.75rem,3vw,2.35rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
-            Pilih video &amp; nomor tujuan.
+            Pilih video atau gambar &amp; nomor tujuan.
           </h2>
         </div>
         <span className="inline-flex h-7 items-center rounded-pill border border-rule px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-soft">
-          Maks. 60 detik
+          Video 90 dtk/bagian
         </span>
       </div>
 
@@ -306,7 +395,7 @@ export function UploadForm() {
             htmlFor="upload-video"
             className="mb-2 block text-sm font-medium text-ink"
           >
-            Video
+            Video atau gambar
           </label>
           <div
             onDragOver={(event) => {
@@ -324,9 +413,9 @@ export function UploadForm() {
             <input
               ref={fileInputRef}
               id="upload-video"
-              name="video"
+              name="file"
               type="file"
-              accept="video/mp4,video/quicktime,video/3gpp,video/webm,.mp4,.mov,.3gp,.webm,.mkv"
+              accept="video/mp4,video/quicktime,video/3gpp,video/webm,image/jpeg,image/png,image/webp,.mp4,.mov,.3gp,.webm,.mkv,.jpg,.jpeg,.png,.webp"
               onChange={handleFileChange}
               disabled={busy}
               className="sr-only"
@@ -334,18 +423,27 @@ export function UploadForm() {
 
             {file && previewUrl ? (
               <div className="p-3 sm:p-4">
-                <video
-                  src={previewUrl}
-                  controls
-                  muted
-                  playsInline
-                  preload="metadata"
-                  onLoadedMetadata={(event) => {
-                    const value = event.currentTarget.duration;
-                    if (Number.isFinite(value)) setDuration(value);
-                  }}
-                  className="mx-auto max-h-[420px] w-full rounded-btn bg-void object-contain"
-                />
+                {mediaKind === "image" ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewUrl}
+                    alt="Pratinjau gambar yang akan diproses"
+                    className="mx-auto max-h-[420px] w-full rounded-btn bg-void object-contain"
+                  />
+                ) : (
+                  <video
+                    src={previewUrl}
+                    controls
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(event) => {
+                      const value = event.currentTarget.duration;
+                      if (Number.isFinite(value)) setDuration(value);
+                    }}
+                    className="mx-auto max-h-[420px] w-full rounded-btn bg-void object-contain"
+                  />
+                )}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1">
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 truncate font-mono text-[11px] uppercase tracking-[0.05em] text-ink">
@@ -354,9 +452,11 @@ export function UploadForm() {
                     </p>
                     <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
                       {formatBytes(file.size)}
-                      {duration !== null
-                        ? ` · ${formatDuration(duration)}`
-                        : " · membaca durasi…"}
+                      {mediaKind === "image"
+                        ? " · gambar"
+                        : duration !== null
+                          ? ` · ${formatDuration(duration)}`
+                          : " · membaca durasi…"}
                     </p>
                   </div>
                   <button
@@ -365,7 +465,7 @@ export function UploadForm() {
                     disabled={busy}
                     className="inline-flex min-h-10 items-center rounded-btn border border-rule bg-paper px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
                   >
-                    Ganti video
+                    Ganti file
                   </button>
                 </div>
               </div>
@@ -379,10 +479,10 @@ export function UploadForm() {
                 </span>
                 <span>
                   <span className="block text-[15px] font-medium text-ink">
-                    Tarik video ke sini, atau klik untuk memilih
+                    Tarik video atau gambar ke sini, atau klik untuk memilih
                   </span>
                   <span className="mt-1.5 block font-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] text-muted">
-                    MP4 · MOV · 3GP · WebM — maks. 100 MB
+                    MP4 · MOV · 3GP · JPG · PNG · WebP — maks. 100 MB video / 25 MB gambar
                   </span>
                 </span>
               </label>
@@ -390,9 +490,31 @@ export function UploadForm() {
           </div>
           {durationTooLong && (
             <p className="mt-2 text-sm text-orange">
-              Durasi {formatDuration(duration ?? 0)} melebihi batas 60 detik.
-              Potong dulu videonya sebelum diunggah.
+              Durasi {formatDuration(duration ?? 0)} melebihi batas 180 detik
+              (2 bagian × 90 detik). Potong dulu videonya sebelum diunggah.
             </p>
+          )}
+          {consentRequired && !durationTooLong && (
+            <div className="mt-3 rounded-btn border border-orange/40 bg-orange/5 p-4">
+              <p className="text-sm leading-relaxed text-ink">
+                {duration !== null
+                  ? `Video ini ${formatDuration(duration)}. Status WhatsApp dibatasi 90 detik per unggahan, jadi video akan dibagi menjadi 2 bagian (masing-masing ±${formatDuration(duration / 2)}).`
+                  : "Video ini lebih dari 90 detik. Status WhatsApp dibatasi 90 detik per unggahan, jadi video akan dibagi menjadi 2 bagian."}
+              </p>
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm leading-relaxed text-ink-soft">
+                <input
+                  type="checkbox"
+                  checked={splitConsent}
+                  onChange={(event) => setSplitConsent(event.target.checked)}
+                  disabled={busy}
+                  className="mt-1 h-4 w-4 shrink-0 accent-ink"
+                />
+                <span>
+                  Saya setuju video ini dibagi menjadi dua bagian untuk
+                  diunggah ke Status WhatsApp.
+                </span>
+              </label>
+            </div>
           )}
           <p className="mt-2 text-xs leading-relaxed text-muted">
             Gunakan file asli dari galeri, bukan hasil forward WhatsApp, agar
@@ -479,9 +601,10 @@ export function UploadForm() {
                 })}
               </ol>
               <p className="mt-3 text-xs leading-relaxed text-muted">
-                Biarkan halaman ini terbuka sampai proses selesai. Video
-                low-res ≤30 detik memakai AI upscale dan bisa memerlukan
-                beberapa menit.
+                Biarkan halaman ini terbuka sampai proses selesai. Gambar
+                biasanya selesai dalam hitungan detik. Video low-res ≤30 detik
+                memakai AI upscale dan bisa memerlukan beberapa menit; video
+                lebih dari 90 detik diproses menjadi dua bagian.
               </p>
             </>
           )}
@@ -512,8 +635,9 @@ export function UploadForm() {
         {!busy && <ArrowRightIcon className="h-4 w-4" />}
       </button>
       <p className="mt-3 text-xs leading-relaxed text-muted">
-        Setelah selesai, file HD dikirim sebagai dokumen WhatsApp dan video
-        preview dikirim di chat yang sama.
+        Hasil dikirim lewat WhatsApp: file HD sebagai dokumen, lalu preview di
+        chat yang sama. Video lebih dari 90 detik dikirim per bagian setelah
+        kamu menyetujui pemecahannya.
       </p>
     </form>
   );

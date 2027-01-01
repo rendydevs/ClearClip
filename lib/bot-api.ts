@@ -28,7 +28,7 @@ export async function botRequest(
     });
   } catch {
     throw new BotUnavailableError(
-      "Server bot WhatsApp lokal sedang tidak aktif. Jalankan npm run wa:bot lalu coba lagi.",
+      "Server pemroses ClearClip sedang tidak aktif atau tidak bisa dihubungi. Coba lagi beberapa saat lagi.",
     );
   }
 }

@@ -1,16 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
 import { SiteFooter } from "@/components/site-footer";
+import { isAdminPanelEnabled } from "@/lib/admin-auth";
 
 export const metadata: Metadata = {
   title: "Admin — ClearClip",
   robots: { index: false, follow: false },
 };
 
+export const dynamic = "force-dynamic";
+
 export default function AdminPage() {
+  if (!isAdminPanelEnabled()) {
+    notFound();
+  }
   return (
     <div className="min-h-screen bg-paper">
       <header className="border-b border-cream/10 bg-charcoal text-cream">

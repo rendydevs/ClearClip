@@ -1,6 +1,6 @@
 export const HELP_TEXT = [
-  "Halo! Kirim video (MP4/MOV/3GP, maks. 60 detik) sebagai video atau dokumen.",
-  "ClearClip akan memprosesnya agar lebih jernih, lalu mengirim hasilnya ke chat ini.",
+  "Halo! Kirim video (MP4/MOV/3GP, maks. 90 detik) sebagai video atau dokumen.",
+  "Untuk video hingga 180 detik (dibagi dua bagian) atau gambar, gunakan halaman unggah web ClearClip.",
 ].join("\n");
 
 export const ACK_TEXT =
@@ -102,6 +102,28 @@ export function isVideoLike(
   return /\.(mp4|m4v|mov|3gp|webm|mkv)$/i.test(fileName ?? "");
 }
 
+export function isImageLike(
+  mimeType?: string | null,
+  fileName?: string | null,
+): boolean {
+  const mime = (mimeType ?? "").toLowerCase();
+  if (mime === "image/jpeg" || mime === "image/jpg" || mime === "image/png" || mime === "image/webp") {
+    return true;
+  }
+  return /\.(jpe?g|png|webp)$/i.test(fileName ?? "");
+}
+
+export type MediaKind = "video" | "image";
+
+export function classifyMedia(
+  mimeType?: string | null,
+  fileName?: string | null,
+): MediaKind | null {
+  if (isVideoLike(mimeType, fileName)) return "video";
+  if (isImageLike(mimeType, fileName)) return "image";
+  return null;
+}
+
 export function extensionForVideo(
   mimeType?: string | null,
   fileName?: string | null,
@@ -116,21 +138,72 @@ export function extensionForVideo(
   return ".mp4";
 }
 
+export function extensionForImage(
+  mimeType?: string | null,
+  fileName?: string | null,
+): string {
+  const mime = (mimeType ?? "").toLowerCase();
+  const name = (fileName ?? "").toLowerCase();
+  if (mime === "image/png" || name.endsWith(".png")) return ".png";
+  if (mime === "image/webp" || name.endsWith(".webp")) return ".webp";
+  return ".jpg";
+}
+
+export interface MediaPart {
+  index: number;
+  total: number;
+}
+
+function partLine(part?: MediaPart): string | null {
+  return part && part.total > 1
+    ? `Bagian ${part.index} dari ${part.total}.`
+    : null;
+}
+
 /** Caption for the smaller chat video that is easy to forward. */
-export function buildPreviewCaption(durationSeconds: number): string {
+export function buildPreviewCaption(
+  durationSeconds: number,
+  part?: MediaPart,
+): string {
   return [
+    partLine(part),
     "Selesai. Video kamu sudah diproses.",
     "Versi ini bisa langsung ditonton atau di-forward ke Status.",
-    "File HD dikirim sebagai dokumen setelah ini — unduh & simpan ke galeri.",
+    "File HD juga dikirim sebagai dokumen di chat ini — unduh & simpan ke galeri.",
     `${formatDuration(durationSeconds)} · 1080×1920`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Caption for the high-bitrate master delivered as a WhatsApp document. */
-export function buildMasterCaption(durationSeconds: number): string {
+export function buildMasterCaption(
+  durationSeconds: number,
+  part?: MediaPart,
+): string {
   return [
+    partLine(part),
+    part && part.total > 1
+      ? "Unggah bagian ini berurutan ke Status WhatsApp."
+      : null,
     "File HD ClearClip — kualitas master.",
     `${formatDuration(durationSeconds)} · 1080×1920 · H.264`,
     "Unduh, simpan ke galeri, lalu unggah ke Status WhatsApp.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function buildImagePreviewCaption(): string {
+  return [
+    "Selesai. Gambar kamu sudah diproses.",
+    "Simpan gambar ini. File HD juga dikirim sebagai dokumen di chat ini.",
+  ].join("\n");
+}
+
+export function buildImageMasterCaption(): string {
+  return [
+    "File HD ClearClip — gambar kualitas master.",
+    "Unduh dan simpan ke galeri sebelum diunggah ke Status WhatsApp.",
   ].join("\n");
 }

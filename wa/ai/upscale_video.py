@@ -100,6 +100,7 @@ def parse_args():
     parser.add_argument("--height", type=int, required=True)
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--duration", type=float, required=True)
+    parser.add_argument("--start", type=float, default=0.0)
     parser.add_argument("--audio", default="0")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--target-width", type=int, default=1080)
@@ -137,10 +138,14 @@ def main():
         "-hide_banner",
         "-loglevel",
         "error",
+        "-ss",
+        f"{args.start:.3f}",
         "-i",
         args.input,
         "-vf",
         f"fps={args.fps},hqdn3d=1.5:1:3:2",
+        "-t",
+        str(args.duration),
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -167,7 +172,16 @@ def main():
     ]
     has_audio = args.audio == "1"
     if has_audio:
-        encode_cmd += ["-i", args.input, "-map", "0:v:0", "-map", "1:a:0"]
+        encode_cmd += [
+            "-ss",
+            f"{args.start:.3f}",
+            "-i",
+            args.input,
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+        ]
     else:
         encode_cmd += ["-map", "0:v:0"]
 

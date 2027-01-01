@@ -22,6 +22,27 @@ export interface PanelHandle {
   close: () => Promise<void>;
 }
 
+function outputFiles(job: JobRecord): string[] {
+  if (!job.outputPath) return [];
+  const files = [job.outputPath];
+  if (job.partsJson) {
+    try {
+      const parsed: unknown = JSON.parse(job.partsJson);
+      if (Array.isArray(parsed)) {
+        for (let index = 1; index < parsed.length; index += 1) {
+          const item = parsed[index] as { outputPath?: unknown } | undefined;
+          if (item && typeof item.outputPath === "string") {
+            files.push(item.outputPath);
+          }
+        }
+      }
+    } catch {
+      // Keep the first output only.
+    }
+  }
+  return files;
+}
+
 const PUBLIC_JOB_FIELDS = (job: JobRecord) => ({
   id: job.id,
   status: job.status,
@@ -33,10 +54,15 @@ const PUBLIC_JOB_FIELDS = (job: JobRecord) => ({
   inputBytes: job.inputBytes,
   outputBytes: job.outputBytes,
   durationSeconds: job.durationSeconds,
+  mediaType: job.mediaType,
+  parts: job.parts,
+  splitConsent: job.splitConsent,
   error: job.error,
   createdAt: job.createdAt,
   updatedAt: job.updatedAt,
-  outputUrl: job.outputPath ? `/files/${job.id}/enhanced.mp4` : null,
+  outputUrls: outputFiles(job).map(
+    (_, index) => `/files/${job.id}/${index + 1}`,
+  ),
 });
 
 function sendJson(
@@ -75,6 +101,24 @@ function isLoopbackHost(hostHeader: string | undefined, port: number): boolean {
   const names = ["127.0.0.1", "localhost", "[::1]"];
   return names.some(
     (name) => host === `${name}:${port}` || (port === 80 && host === name),
+  );
+}
+
+function hostnameOf(hostHeader: string): string {
+  const value = hostHeader.trim().toLowerCase();
+  if (value.startsWith("[")) {
+    const closing = value.indexOf("]");
+    return closing >= 0 ? value.slice(0, closing + 1) : value;
+  }
+  return value.split(":")[0];
+}
+
+/** Control API may be reached through a tunnel only on explicit public hosts. */
+function isPublicControlHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader || config.publicHosts.length === 0) return false;
+  const hostname = hostnameOf(hostHeader);
+  return config.publicHosts.some(
+    (entry) => hostnameOf(entry.replace(/^https?:\/\//, "")) === hostname,
   );
 }
 
@@ -209,7 +253,7 @@ function renderPage(panelUrl: string): string {
       <div>
         <p class="eyebrow">WhatsApp Web / QR · Uji coba lokal</p>
         <h1>Hubungkan nomor WhatsApp Anda.</h1>
-        <p class="lead">Setelah tertaut, kirim video (MP4/MOV/3GP, maks. 60 detik) ke chat nomor ini. Server akan memprosesnya, menyimpan hasilnya, lalu mengirim balik video yang sudah dijernihkan.</p>
+        <p class="lead">Setelah tertaut, video dan gambar yang diunggah lewat halaman web ClearClip diproses server lalu dikirim balik dari nomor ini. Lewat chat bot, kirim video MP4/MOV/3GP maks. 90 detik. Video sampai 180 detik (dibagi dua bagian) dan gambar diproses lewat halaman unggah web.</p>
         <p class="info" id="connection-info">Menyiapkan koneksi…</p>
         <p class="warn">Mode ini memakai WhatsApp Web/QR melalui Baileys, bukan API resmi Meta. Automasi semacam ini melanggar ketentuan WhatsApp dan berisiko membuat nomor dibatasi atau dibanned — sebaiknya gunakan nomor cadangan.</p>
       </div>
@@ -224,7 +268,7 @@ function renderPage(panelUrl: string): string {
     </section>
 
     <section class="jobs-card">
-      <h2>Video di server</h2>
+      <h2>Media di server</h2>
       <p class="muted">Tersimpan di <code>${escapeHtml(path.relative(process.cwd(), config.storageDir) || config.storageDir)}/jobs</code>. Daftar job terbaru:</p>
       <div class="jobs" id="jobs"><div class="empty">Memuat…</div></div>
     </section>
@@ -280,7 +324,7 @@ function renderPage(panelUrl: string): string {
         var container = document.getElementById('jobs');
         container.textContent = '';
         if (!jobs || jobs.length === 0) {
-          container.appendChild(el('div', 'empty', 'Belum ada video yang masuk.'));
+          container.appendChild(el('div', 'empty', 'Belum ada media yang masuk.'));
           return;
         }
         jobs.forEach(function (job) {
@@ -288,7 +332,8 @@ function renderPage(panelUrl: string): string {
           var main = el('div', '');
           main.appendChild(el('div', 'job-id', job.id.slice(0, 8) + ' · ' + (job.senderName || job.senderJid || 'pengguna WhatsApp')));
           var meta = [
-            formatDuration(job.durationSeconds),
+            job.mediaType === 'image' ? 'Gambar' : formatDuration(job.durationSeconds),
+            job.parts > 1 ? job.parts + ' bagian' : null,
             formatBytes(job.inputBytes),
             job.status === 'completed' || job.status === 'ready' ? formatBytes(job.outputBytes) + ' hasil' : null
           ].filter(Boolean).join(' · ');
@@ -299,13 +344,13 @@ function renderPage(panelUrl: string): string {
           var badge = el('span', 'badge', statusLabels[job.status] || job.status);
           badge.setAttribute('data-status', job.status);
           side.appendChild(badge);
-          if (job.outputUrl) {
-            var link = el('a', '', 'Buka video');
-            link.href = job.outputUrl;
+          (job.outputUrls || []).forEach(function (outputUrl, index) {
+            var link = el('a', '', job.outputUrls.length > 1 ? 'Buka bagian ' + (index + 1) : 'Buka hasil');
+            link.href = outputUrl;
             link.target = '_blank';
             link.rel = 'noopener';
             side.appendChild(link);
-          }
+          });
           row.appendChild(side);
           container.appendChild(row);
         });
@@ -373,27 +418,33 @@ function renderPage(panelUrl: string): string {
 </html>`;
 }
 
-async function serveVideo(
+async function serveOutputFile(
   request: IncomingMessage,
   response: ServerResponse,
+  store: JobStore,
   jobId: string,
+  part: number,
 ): Promise<void> {
   if (!/^[a-zA-Z0-9-]+$/.test(jobId)) {
     sendJson(response, 400, { error: "ID job tidak valid." });
     return;
   }
-
-  const filePath = path.join(
-    config.storageDir,
-    "jobs",
-    jobId,
-    "enhanced.mp4",
-  );
+  const job = store.getJob(jobId);
+  const relative = job ? outputFiles(job)[part - 1] : undefined;
+  if (!job || !relative) {
+    sendJson(response, 404, { error: "Hasil belum tersedia." });
+    return;
+  }
+  const filePath = path.resolve(config.storageDir, relative);
+  if (!filePath.startsWith(path.resolve(config.storageDir, "jobs") + path.sep)) {
+    sendJson(response, 400, { error: "Path file tidak valid." });
+    return;
+  }
   let info;
   try {
     info = await stat(filePath);
   } catch {
-    sendJson(response, 404, { error: "Video belum tersedia." });
+    sendJson(response, 404, { error: "Hasil belum tersedia." });
     return;
   }
 
@@ -401,11 +452,19 @@ async function serveVideo(
   let start = 0;
   let end = size - 1;
   let status = 200;
+  const extension = path.extname(filePath).toLowerCase();
+  const contentType =
+    extension === ".png"
+      ? "image/png"
+      : extension === ".jpg" || extension === ".jpeg"
+        ? "image/jpeg"
+        : "video/mp4";
   const headers: Record<string, string> = {
-    "Content-Type": "video/mp4",
+    "Content-Type": contentType,
     "Accept-Ranges": "bytes",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": `inline; filename="clearclip-${jobId.slice(0, 8)}-${part}${extension || ".mp4"}"`,
   };
 
   const range = request.headers.range;
@@ -461,16 +520,46 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
     const method = request.method ?? "GET";
 
     applySecurityHeaders(response);
-    if (!isLoopbackHost(request.headers.host, panelPort)) {
+    const loopback = isLoopbackHost(request.headers.host, panelPort);
+    const publicHost = !loopback && isPublicControlHost(request.headers.host);
+    if (!loopback && !publicHost) {
       sendJson(response, 403, { error: "Host tidak diizinkan." });
       return;
     }
 
-    if (
+    const isJobsApi =
       url.pathname === "/api/jobs" ||
       url.pathname.startsWith("/api/jobs/") ||
-      url.pathname.startsWith("/api/admin/jobs")
+      url.pathname.startsWith("/api/admin/jobs");
+    if (!loopback && !isJobsApi) {
+      // A tunnel only exposes the token-protected jobs API, never the QR panel.
+      sendJson(response, 404, { error: "Tidak ditemukan." });
+      return;
+    }
+
+    const origin = request.headers.origin?.toLowerCase();
+    if (
+      origin &&
+      config.allowedOrigins.some((entry) => entry.toLowerCase() === origin)
     ) {
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.setHeader("Vary", "Origin");
+      response.setHeader(
+        "Access-Control-Allow-Headers",
+        "content-type, x-clearclip-token",
+      );
+      response.setHeader(
+        "Access-Control-Allow-Methods",
+        "GET, POST, DELETE, OPTIONS",
+      );
+      if (method === "OPTIONS") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+    }
+
+    if (isJobsApi) {
       const handled = await handleJobsApi({
         request,
         response,
@@ -539,9 +628,23 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
       return;
     }
 
-    const fileMatch = /^\/files\/([^/]+)\/enhanced\.mp4$/.exec(url.pathname);
+    const legacyFileMatch = /^\/files\/([^/]+)\/enhanced\.mp4$/.exec(
+      url.pathname,
+    );
+    if (legacyFileMatch) {
+      await serveOutputFile(request, response, deps.store, legacyFileMatch[1], 1);
+      return;
+    }
+
+    const fileMatch = /^\/files\/([^/]+)\/(\d+)$/.exec(url.pathname);
     if (fileMatch) {
-      await serveVideo(request, response, fileMatch[1]);
+      await serveOutputFile(
+        request,
+        response,
+        deps.store,
+        fileMatch[1],
+        Number(fileMatch[2]),
+      );
       return;
     }
 

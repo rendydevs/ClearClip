@@ -19,6 +19,10 @@ interface AdminJob {
   inputBytes: number | null;
   outputBytes: number | null;
   durationSeconds: number | null;
+  outputPath: string | null;
+  mediaType: "video" | "image";
+  parts: number;
+  splitConsent: boolean;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -198,7 +202,7 @@ export function AdminDashboard() {
 
   async function cleanupJobs() {
     const confirmed = window.confirm(
-      "Hapus semua job berstatus Terkirim/Gagal beserta file videonya? Tindakan ini tidak bisa dibatalkan.",
+      "Hapus semua job berstatus Terkirim/Gagal beserta file medianya? Tindakan ini tidak bisa dibatalkan.",
     );
     if (!confirmed) return;
     setBusy("cleanup");
@@ -232,37 +236,46 @@ export function AdminDashboard() {
     }
   }
 
-  async function downloadJob(job: AdminJob) {
-    setBusy(`download:${job.id}`);
+  async function downloadJob(job: AdminJob, part: number) {
+    setBusy(`download:${job.id}:${part}`);
     setError(null);
     try {
-      const response = await fetch(`/api/admin/jobs/${job.id}/video`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
+      const response = await fetch(
+        `/api/admin/jobs/${job.id}/file?part=${part}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        },
+      );
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as {
           error?: string;
         };
-        throw new Error(data.error || "Gagal mengunduh video.");
+        throw new Error(data.error || "Gagal mengunduh file.");
       }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
+      const extension = /\.png$/i.test(job.outputPath ?? "")
+        ? ".png"
+        : /\.jpe?g$/i.test(job.outputPath ?? "")
+          ? ".jpg"
+          : ".mp4";
+      const suffix = part > 1 ? `-bagian-${part}` : "";
       anchor.download =
         job.originalName && job.originalName.length > 0
-          ? `ClearClip-HD-${job.originalName.replace(/\.[^.]+$/, "")}.mp4`
-          : `ClearClip-HD-${job.id.slice(0, 8)}.mp4`;
+          ? `ClearClip-HD-${job.originalName.replace(/\.[^.]+$/, "")}${suffix}${extension}`
+          : `ClearClip-HD-${job.id.slice(0, 8)}${suffix}${extension}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch (downloadError) {
       setError(
-        downloadError instanceof Error
-          ? downloadError.message
-          : "Gagal mengunduh video.",
+          downloadError instanceof Error
+            ? downloadError.message
+            : "Gagal mengunduh file.",
       );
     } finally {
       setBusy(null);
@@ -342,12 +355,12 @@ export function AdminDashboard() {
             Admin / Riwayat
           </p>
           <h1 className="mt-3 font-display text-[clamp(2rem,4vw,3rem)] font-normal leading-[1.06] tracking-[-0.02em] text-ink">
-            Video pengguna.
+             Media pengguna.
           </h1>
           <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-ink-soft">
-            Semua video yang diunggah lewat web (dan yang masuk lewat bot)
-            tercatat di sini. Hapus riwayat untuk sekaligus menghapus file
-            asli dan file hasil dari server.
+             Semua video dan gambar yang diunggah lewat web (dan video yang
+             masuk lewat bot) tercatat di sini. Hapus riwayat untuk sekaligus
+             menghapus file asli dan file hasil dari server.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -422,18 +435,19 @@ export function AdminDashboard() {
         {jobs.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-sm text-ink-soft">
-              Belum ada video yang diunggah.
+               Belum ada media yang diunggah.
             </p>
             <p className="mt-2 text-xs text-muted">
               Riwayat akan muncul otomatis setelah pengguna mengunggah lewat
-              halaman Unggah Video.
+               halaman Unggah.
             </p>
           </div>
         ) : (
           <ul className="divide-y divide-rule/40">
             {jobs.map((job) => {
               const isBusy =
-                busy === job.id || busy === `download:${job.id}`;
+                busy === job.id ||
+                (busy?.startsWith(`download:${job.id}:`) ?? false);
               return (
                 <li
                   key={job.id}
@@ -447,6 +461,14 @@ export function AdminDashboard() {
                       <span className="inline-flex h-5 items-center rounded-pill border border-rule px-2 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-soft">
                         {job.source === "web" ? "Web upload" : "WhatsApp"}
                       </span>
+                      <span className="inline-flex h-5 items-center rounded-pill border border-rule px-2 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-soft">
+                        {job.mediaType === "image" ? "Gambar" : "Video"}
+                      </span>
+                      {job.parts > 1 && (
+                        <span className="inline-flex h-5 items-center rounded-pill border border-rule px-2 font-mono text-[9px] uppercase tracking-[0.14em] text-ink-soft">
+                          {job.parts} bagian
+                        </span>
+                      )}
                       <span
                         className={cn(
                           "inline-flex h-5 items-center rounded-pill px-2 font-mono text-[9px] uppercase tracking-[0.12em]",
@@ -462,7 +484,11 @@ export function AdminDashboard() {
                         `Job ${job.id.slice(0, 8)} (WhatsApp)`}
                     </p>
                     <p className="mt-1.5 font-mono text-[10px] uppercase leading-relaxed tracking-[0.08em] text-muted">
-                      {recipientOf(job)} · {formatDuration(job.durationSeconds ?? 0)} ·{" "}
+                      {recipientOf(job)} ·{" "}
+                      {job.mediaType === "image"
+                        ? "Gambar"
+                        : formatDuration(job.durationSeconds ?? 0)}{" "}
+                      ·{" "}
                       {formatBytes(job.inputBytes)} → {formatBytes(job.outputBytes)}
                     </p>
                     {job.error && (
@@ -483,17 +509,27 @@ export function AdminDashboard() {
 
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
                     {job.hasOutput && job.status === "completed" && (
-                      <button
-                        type="button"
-                        onClick={() => downloadJob(job)}
-                        disabled={isBusy || busy !== null}
-                        className="inline-flex h-10 items-center gap-2 rounded-btn border border-rule bg-paper px-3 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
-                      >
-                        <DownloadIcon className="h-4 w-4" />
-                        {busy === `download:${job.id}`
-                          ? "Mengunduh…"
-                          : "Unduh HD"}
-                      </button>
+                      <>
+                        {Array.from(
+                          { length: Math.max(1, job.parts) },
+                          (_, index) => index + 1,
+                        ).map((part) => (
+                          <button
+                            key={part}
+                            type="button"
+                            onClick={() => downloadJob(job, part)}
+                            disabled={isBusy || busy !== null}
+                            className="inline-flex h-10 items-center gap-2 rounded-btn border border-rule bg-paper px-3 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
+                          >
+                            <DownloadIcon className="h-4 w-4" />
+                            {busy === `download:${job.id}:${part}`
+                              ? "Mengunduh…"
+                              : job.parts > 1
+                                ? `Unduh HD ${part}/${job.parts}`
+                                : "Unduh HD"}
+                          </button>
+                        ))}
+                      </>
                     )}
                     {job.canDelete ? (
                       <button

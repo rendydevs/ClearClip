@@ -88,9 +88,12 @@ video nyata dan perangkat.
 | HD di Status | **Tidak didukung** untuk Status (dan foto profil); kualitas bisa lebih rendah dari aslinya | [How to create and share a status](https://faq.whatsapp.com/643144237275579), [About HD photos and videos](https://faq.whatsapp.com/759301289012856) |
 | Share-to-Status untuk aplikasi pihak ketiga | Android intent + iOS custom URL scheme; foto/video/stiker; MOV/MP4/WebM; resolusi **720p/1080p**; durasi **maksimal 60 detik**; rasio disarankan **9:16** | [How to integrate status with third-party apps](https://faq.whatsapp.com/669870872481343) |
 
-Implikasi: gunakan **60 detik** sebagai batas aman agar kompatibel dengan jalur
-share-to-Status dan batas ukuran Cloud API. Batas 90 detik hanya berlaku untuk
-upload langsung dari aplikasi; tetap tunduk pada kompresi Status.
+Implikasi untuk ClearClip: hasil dikirim lewat chat (dokumen + video preview),
+lalu pengguna mengunggahnya sendiri dari galeri ke Status. Jalur itu memakai
+batas **90 detik** per unggahan, bukan batas 60 detik share-to-Status pihak
+ketiga. Keputusan implementasi: 90 detik per bagian, video sampai 180 detik
+dipecah menjadi dua bagian setelah persetujuan pengguna. Kualitas akhir tetap
+tunduk pada kompresi Status.
 
 ### Cloud API (pengiriman pesan)
 
@@ -318,9 +321,9 @@ Cloud API sendiri tidak membutuhkan ponsel atau sesi WhatsApp Web di server.
    langsung AI GPU (Real-ESRGAN dan mungkin SeedVR2 untuk tier premium)?
 4. **Spesifikasi server 24 jam** yang tersedia (OS, CPU/RAM, GPU, Docker) untuk
    worker, dan apakah Vercel tetap dipakai untuk webhook + landing.
-5. **Batas durasi:** tetap **60 detik** sesuai PRD dan kompatibilitas share
-   intent, atau mau menerima 90 detik untuk upload langsung? (Rekomendasi: 60
-   detik dulu.)
+5. **Batas durasi (sudah diputuskan):** 90 detik per bagian mengikuti batas
+   Status langsung dari aplikasi. Video 90–180 detik dipecah menjadi dua bagian
+   setelah pengguna memberi persetujuan; di atas 180 detik ditolak.
 
 Setelah keputusan di atas jelas, dokumen PRD/feature-map/architecture perlu
 diperbarui untuk mengganti alur upload web dengan alur WhatsApp ini (F1–F3),

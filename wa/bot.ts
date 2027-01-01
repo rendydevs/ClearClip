@@ -15,6 +15,8 @@ import pino from "pino";
 import {
   ACK_TEXT,
   HELP_TEXT,
+  buildImageMasterCaption,
+  buildImagePreviewCaption,
   buildMasterCaption,
   buildPreviewCaption,
   extensionForVideo,
@@ -29,6 +31,7 @@ import { UserFacingError, errorMessage } from "./errors";
 import { JobStore, type JobRecord } from "./job-store";
 import { startPanel, type PanelHandle } from "./panel";
 import { checkFfmpeg, probeVideo, processVideo } from "./processor";
+import { processImage } from "./image-processor";
 import type { BotState } from "./state";
 
 // Keep the linked-device session, user media, and job database private to this OS user.
@@ -148,58 +151,193 @@ async function sendReadyResult(job: JobRecord): Promise<void> {
   }
   if (!job.outputPath) throw new Error("File hasil tidak ditemukan.");
 
-  const outputPath = path.join(config.storageDir, job.outputPath);
-  const master = await readFile(outputPath);
-  const durationSeconds = Math.max(1, Math.round(job.durationSeconds ?? 0));
-
-  // Send the master first: a document preserves the exact file (no chat re-encode).
-  await current.sendMessage(job.chatJid, {
-    document: master,
-    mimetype: "video/mp4",
-    fileName: `ClearClip-HD-${job.id.slice(0, 8)}.mp4`,
-    caption: buildMasterCaption(job.durationSeconds ?? 0),
-  });
-
-  // The video message is convenient for quick viewing / forwarding to Status.
-  try {
-    const sendRelative = job.sendPath ?? job.outputPath;
-    const sendFile = path.join(config.storageDir, sendRelative);
-    const video =
-      sendRelative === job.outputPath ? master : await readFile(sendFile);
+  if (job.mediaType === "image") {
+    const outputPath = path.join(config.storageDir, job.outputPath);
+    const buffer = await readFile(outputPath);
+    const png = outputPath.toLowerCase().endsWith(".png");
     await current.sendMessage(job.chatJid, {
-      video,
-      caption: buildPreviewCaption(job.durationSeconds ?? 0),
-      seconds: durationSeconds,
-      width: config.targetWidth,
-      height: config.targetHeight,
+      document: buffer,
+      mimetype: png ? "image/png" : "image/jpeg",
+      fileName: `ClearClip-HD-${job.id.slice(0, 8)}.${png ? "png" : "jpg"}`,
+      caption: buildImageMasterCaption(),
     });
-  } catch (error) {
-    console.warn(
-      `[wa] dokumen HD ${job.id} terkirim, tetapi preview video gagal: ${errorMessage(error)}`,
-    );
+    try {
+      await current.sendMessage(job.chatJid, {
+        image: buffer,
+        caption: buildImagePreviewCaption(),
+      });
+    } catch (error) {
+      console.warn(
+        `[wa] dokumen HD ${job.id} terkirim, tetapi preview gambar gagal: ${errorMessage(error)}`,
+      );
+    }
+    return;
   }
+
+  const parts = parseOutputParts(job);
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    const outputPath = path.join(config.storageDir, part.outputPath);
+    const master = await readFile(outputPath);
+    const partInfo =
+      parts.length > 1 ? { index: index + 1, total: parts.length } : undefined;
+    const suffix = parts.length > 1 ? `-${index + 1}` : "";
+
+    // Send the master first: a document preserves the exact file (no chat re-encode).
+    await current.sendMessage(job.chatJid, {
+      document: master,
+      mimetype: "video/mp4",
+      fileName: `ClearClip-HD-${job.id.slice(0, 8)}${suffix}.mp4`,
+      caption: buildMasterCaption(part.durationSeconds, partInfo),
+    });
+
+    // The video message is convenient for quick viewing / forwarding to Status.
+    try {
+      const sendFile = path.join(config.storageDir, part.sendPath);
+      const video =
+        part.sendPath === part.outputPath ? master : await readFile(sendFile);
+      await current.sendMessage(job.chatJid, {
+        video,
+        caption: buildPreviewCaption(part.durationSeconds, partInfo),
+        seconds: Math.max(1, Math.round(part.durationSeconds)),
+        width: config.targetWidth,
+        height: config.targetHeight,
+      });
+    } catch (error) {
+      console.warn(
+        `[wa] dokumen HD ${job.id}${suffix} terkirim, tetapi preview video gagal: ${errorMessage(error)}`,
+      );
+    }
+  }
+}
+
+interface OutputPart {
+  outputPath: string;
+  outputBytes: number;
+  sendPath: string;
+  sendBytes: number;
+  durationSeconds: number;
+}
+
+function isOutputPart(value: unknown): value is OutputPart {
+  if (!value || typeof value !== "object") return false;
+  const part = value as Record<string, unknown>;
+  return (
+    typeof part.outputPath === "string" &&
+    typeof part.sendPath === "string" &&
+    typeof part.outputBytes === "number" &&
+    typeof part.sendBytes === "number" &&
+    typeof part.durationSeconds === "number"
+  );
+}
+
+function parseOutputParts(job: JobRecord): OutputPart[] {
+  if (job.partsJson) {
+    try {
+      const parsed: unknown = JSON.parse(job.partsJson);
+      if (Array.isArray(parsed)) {
+        const parts = parsed.filter(isOutputPart);
+        if (parts.length > 0) return parts;
+      }
+    } catch {
+      // Fall back to the single output below.
+    }
+  }
+  if (!job.outputPath) return [];
+  return [
+    {
+      outputPath: job.outputPath,
+      outputBytes: job.outputBytes ?? 0,
+      sendPath: job.sendPath ?? job.outputPath,
+      sendBytes: job.outputBytes ?? 0,
+      durationSeconds: job.durationSeconds ?? 0,
+    },
+  ];
 }
 
 async function processQueuedJob(job: JobRecord): Promise<void> {
   try {
     if (!job.inputPath) throw new Error("input_path kosong.");
     const inputPath = path.join(config.storageDir, job.inputPath);
-    const workDir = path.join(config.storageDir, "jobs", job.id);
-    const outputRelative = path.join("jobs", job.id, "enhanced.mp4");
-    const outputPath = path.join(config.storageDir, outputRelative);
+    const jobDir = path.join(config.storageDir, "jobs", job.id);
 
-    console.log(`[wa] mulai memproses ${job.id}`);
-    const result = await processVideo({ inputPath, workDir, outputPath });
-    const sendRelative = path.relative(config.storageDir, result.sendPath);
+    console.log(`[wa] mulai memproses ${job.id} (${job.mediaType})`);
+
+    if (job.mediaType === "image") {
+      const result = await processImage({ inputPath, workDir: jobDir });
+      const outputRelative = path.relative(config.storageDir, result.outputPath);
+      store.markReady(
+        job.id,
+        outputRelative,
+        result.outputBytes,
+        null,
+        outputRelative,
+      );
+      console.log(
+        `[wa] selesai gambar ${job.id}: ${(result.outputBytes / 1e6).toFixed(2)} MB, ${result.width}x${result.height}, ${result.elapsedMs} ms`,
+      );
+      return;
+    }
+
+    const totalDuration = job.durationSeconds;
+    if (!totalDuration || totalDuration <= 0) {
+      throw new Error("Durasi video tidak tersedia.");
+    }
+    const parts =
+      totalDuration > config.statusSegmentSeconds + 0.25
+        ? Math.min(
+            config.maxVideoParts,
+            Math.ceil(totalDuration / config.statusSegmentSeconds),
+          )
+        : 1;
+    const segmentDuration = totalDuration / parts;
+    const outputs: OutputPart[] = [];
+
+    for (let index = 0; index < parts; index += 1) {
+      const startSeconds = index * segmentDuration;
+      const partDuration =
+        index === parts - 1
+          ? totalDuration - startSeconds
+          : segmentDuration;
+      const workDir =
+        parts > 1 ? path.join(jobDir, `part-${index + 1}`) : jobDir;
+      const masterName =
+        parts > 1 ? `enhanced-${index + 1}.mp4` : "enhanced.mp4";
+      const outputPath = path.join(jobDir, masterName);
+      const result = await processVideo({
+        inputPath,
+        workDir,
+        outputPath,
+        startSeconds,
+        segmentDurationSeconds: partDuration,
+      });
+      outputs.push({
+        outputPath: path.relative(config.storageDir, result.outputPath),
+        outputBytes: result.outputBytes,
+        sendPath: path.relative(config.storageDir, result.sendPath),
+        sendBytes: result.sendBytes,
+        durationSeconds: result.durationSeconds,
+      });
+      console.log(
+        `[wa] ${job.id} bagian ${index + 1}/${parts}: master ${(result.outputBytes / 1e6).toFixed(2)} MB, preview ${(result.sendBytes / 1e6).toFixed(2)} MB, AI=${result.aiUpscaled ? "ya" : "tidak"}, ${(result.elapsedMs / 1000).toFixed(1)} dtk`,
+      );
+    }
+
+    const first = outputs[0];
+    const totalOutputBytes = outputs.reduce(
+      (sum, output) => sum + output.outputBytes,
+      0,
+    );
     store.markReady(
       job.id,
-      outputRelative,
-      result.outputBytes,
-      result.durationSeconds,
-      sendRelative,
+      first.outputPath,
+      totalOutputBytes,
+      totalDuration,
+      first.sendPath,
+      parts > 1 ? JSON.stringify(outputs) : null,
     );
     console.log(
-      `[wa] selesai ${job.id}: master ${(result.outputBytes / 1e6).toFixed(2)} MB, preview ${(result.sendBytes / 1e6).toFixed(2)} MB, AI=${result.aiUpscaled ? "ya" : "tidak"}, ${(result.elapsedMs / 1000).toFixed(1)} dtk`,
+      `[wa] selesai ${job.id}: ${parts} bagian, total master ${(totalOutputBytes / 1e6).toFixed(2)} MB`,
     );
   } catch (error) {
     store.markFailed(job.id, errorMessage(error));
@@ -207,7 +345,7 @@ async function processQueuedJob(job: JobRecord): Promise<void> {
     const message =
       error instanceof UserFacingError
         ? error.message
-        : "Maaf, video gagal diproses. Coba kirim video lain atau ulangi beberapa saat lagi.";
+        : "Maaf, media gagal diproses. Coba kirim media lain atau ulangi beberapa saat lagi.";
     await safeSendText(job.chatJid, message);
   }
 }
@@ -235,7 +373,7 @@ async function drainReadyJobs(): Promise<void> {
       console.error(`[wa] gagal mengirim ${job.id}: ${reason}`);
       await safeSendText(
         job.chatJid,
-        "Video sudah selesai diproses, tetapi gagal dikirim. Coba kirim ulang videonya beberapa saat lagi.",
+        "Media sudah selesai diproses, tetapi gagal dikirim. Coba kirim ulang beberapa saat lagi.",
       );
     }
   }
@@ -299,9 +437,9 @@ async function ingestReceivedVideo({
     await writeFile(inputPath, buffer);
 
     const probe = await probeVideo(inputPath);
-    if (probe.durationSeconds > config.maxDurationSeconds + 0.25) {
+    if (probe.durationSeconds > config.statusSegmentSeconds + 0.25) {
       throw new UserFacingError(
-        `Durasi video ${formatDuration(probe.durationSeconds)} melebihi batas ${config.maxDurationSeconds} detik. Potong dulu videonya lalu kirim ulang.`,
+        `Video ${formatDuration(probe.durationSeconds)} lebih dari ${config.statusSegmentSeconds} detik. Unggah lewat halaman web ClearClip agar bisa dibagi menjadi dua bagian.`,
       );
     }
 
@@ -692,7 +830,7 @@ async function main(): Promise<void> {
   console.log(`[wa] panel lokal: ${panel.url}`);
   console.log(`[wa] hasil disimpan di: ${config.storageDir}`);
   console.log(
-    `[wa] batas: ${config.maxDurationSeconds} dtk, target ${(config.targetSizeBytes / 1e6).toFixed(1)} MB, ${config.targetWidth}x${config.targetHeight}@${config.targetFps}`,
+    `[wa] batas: ${config.statusSegmentSeconds} dtk/bagian, total ${config.maxVideoDurationSeconds} dtk (maks. ${config.maxVideoParts} bagian), target preview ${(config.targetSizeBytes / 1e6).toFixed(1)} MB, ${config.targetWidth}x${config.targetHeight}@${config.targetFps}`,
   );
   if (config.testSkipSend) {
     console.warn(

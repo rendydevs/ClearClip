@@ -4,9 +4,10 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
+  classifyMedia,
+  extensionForImage,
   extensionForVideo,
   formatDuration,
-  isVideoLike,
   normalizeWhatsAppPhone,
   phoneToJid,
 } from "../lib/whatsapp";
@@ -14,11 +15,13 @@ import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import { probeVideo } from "./processor";
+import { probeImage } from "./image-processor";
 
 class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "HttpError";
@@ -93,17 +96,19 @@ function jobDirectory(id: string): string {
 
 function publicJob(job: JobRecord) {
   const messages: Record<string, string> = {
-    receiving: "Video sedang diunggah ke server.",
-    queued: "Video masuk antrean pemrosesan.",
-    processing: "Video sedang diproses.",
-    ready: "Video selesai diproses, menunggu dikirim ke WhatsApp.",
+    receiving: "Media sedang diunggah ke server.",
+    queued: "Media masuk antrean pemrosesan.",
+    processing: "Media sedang diproses.",
+    ready: "Media selesai diproses, menunggu dikirim ke WhatsApp.",
     sending: "Hasil sedang dikirim ke WhatsApp Anda.",
-    completed: "Video sudah dikirim ke WhatsApp Anda.",
-    failed: "Video gagal diproses. Silakan unggah ulang.",
+    completed: "Media sudah dikirim ke WhatsApp Anda.",
+    failed: "Media gagal diproses. Silakan unggah ulang.",
   };
   return {
     id: job.id,
     status: job.status,
+    mediaType: job.mediaType,
+    parts: job.parts,
     durationSeconds: job.durationSeconds,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
@@ -125,14 +130,16 @@ async function handleUpload({
     throw new HttpError(415, "Gunakan multipart/form-data.");
   }
   const declared = Number(request.headers["content-length"]);
+  const maxBodyBytes =
+    Math.max(config.maxInputBytes, config.maxImageBytes) + 2_000_000;
   if (
     Number.isFinite(declared) &&
-    declared > config.maxInputBytes + 2_000_000
+    declared > maxBodyBytes
   ) {
     throw new HttpError(413, "Ukuran upload melebihi batas server.");
   }
 
-  const body = await readBody(request, config.maxInputBytes + 2_000_000);
+  const body = await readBody(request, maxBodyBytes);
   let form: FormData;
   try {
     form = await new Request("http://127.0.0.1/api/jobs", {
@@ -155,26 +162,32 @@ async function handleUpload({
     );
   }
 
-  const videoEntry = form.get("video");
+  const videoEntry = form.get("file") ?? form.get("video");
   if (
     !videoEntry ||
     typeof videoEntry === "string" ||
     typeof (videoEntry as File).arrayBuffer !== "function"
   ) {
-    throw new HttpError(400, "Pilih file video terlebih dahulu.");
+    throw new HttpError(400, "Pilih file video atau gambar terlebih dahulu.");
   }
   const file = videoEntry as File;
   const originalName = sanitizeFileName(file.name || "video.mp4");
-  if (!isVideoLike(file.type, originalName)) {
-    throw new HttpError(415, "Format video harus MP4, MOV, 3GP, atau WebM.");
+  const mediaKind = classifyMedia(file.type, originalName);
+  if (!mediaKind) {
+    throw new HttpError(
+      415,
+      "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+    );
   }
   if (file.size <= 0) {
-    throw new HttpError(400, "File video kosong.");
+    throw new HttpError(400, "File kosong.");
   }
-  if (file.size > config.maxInputBytes) {
+  const sizeLimit =
+    mediaKind === "image" ? config.maxImageBytes : config.maxInputBytes;
+  if (file.size > sizeLimit) {
     throw new HttpError(
       413,
-      `Ukuran video melebihi batas ${Math.round(config.maxInputBytes / 1024 / 1024)} MB.`,
+      `Ukuran ${mediaKind === "image" ? "gambar" : "video"} melebihi batas ${Math.round(sizeLimit / 1024 / 1024)} MB.`,
     );
   }
 
@@ -183,75 +196,157 @@ async function handleUpload({
   await mkdir(jobDir, { recursive: true });
   const inputPath = path.join(
     jobDir,
-    `input${extensionForVideo(file.type, originalName)}`,
+    `input${
+      mediaKind === "image"
+        ? extensionForImage(file.type, originalName)
+        : extensionForVideo(file.type, originalName)
+    }`,
   );
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
     await writeFile(inputPath, buffer, { mode: 0o600 });
-    const probe = await probeVideo(inputPath);
-    if (probe.durationSeconds < 0.2) {
-      throw new HttpError(400, "Video terlalu pendek untuk diproses.");
-    }
-    if (probe.durationSeconds > config.maxDurationSeconds + 0.25) {
-      throw new HttpError(
-        400,
-        `Durasi video ${formatDuration(probe.durationSeconds)} melebihi batas ${config.maxDurationSeconds} detik.`,
-      );
+    const chatJid = phoneToJid(phone);
+    const baseMime =
+      file.type ||
+      (mediaKind === "image" ? "image/jpeg" : "video/mp4");
+    let durationSeconds: number | null = null;
+    let parts = 1;
+    let splitConsent = false;
+    let mediaInfo = "";
+
+    if (mediaKind === "image") {
+      const probe = await probeImage(inputPath);
+      mediaInfo = `${probe.width}x${probe.height}`;
+    } else {
+      const probe = await probeVideo(inputPath);
+      durationSeconds = probe.durationSeconds;
+      mediaInfo = `${probe.displayWidth}x${probe.displayHeight}, ${probe.durationSeconds.toFixed(1)} dtk`;
+      if (probe.durationSeconds < 0.2) {
+        throw new HttpError(400, "Video terlalu pendek untuk diproses.");
+      }
+      if (
+        probe.durationSeconds >
+        config.maxVideoDurationSeconds + 0.25
+      ) {
+        throw new HttpError(
+          400,
+          `Durasi video ${formatDuration(probe.durationSeconds)} melebihi batas ${config.maxVideoDurationSeconds} detik (maksimal ${config.maxVideoParts} bagian Status).`,
+        );
+      }
+      parts =
+        probe.durationSeconds > config.statusSegmentSeconds + 0.25
+          ? Math.min(
+              config.maxVideoParts,
+              Math.ceil(probe.durationSeconds / config.statusSegmentSeconds),
+            )
+          : 1;
+      if (parts > config.maxVideoParts) {
+        throw new HttpError(
+          400,
+          `Video membutuhkan lebih dari ${config.maxVideoParts} bagian Status.`,
+        );
+      }
+      splitConsent = form.get("splitConsent") === "true";
+      if (parts > 1 && !splitConsent) {
+        throw new HttpError(
+          422,
+          `Video ${formatDuration(probe.durationSeconds)} lebih dari ${config.statusSegmentSeconds} detik dan akan dibagi menjadi ${parts} bagian. Minta persetujuan pengguna sebelum memproses.`,
+          "SPLIT_CONSENT_REQUIRED",
+        );
+      }
     }
 
-    const chatJid = phoneToJid(phone);
     store.createReceivingJob({
       id: jobId,
       messageId: `web:${jobId}`,
       chatJid,
       senderJid: chatJid,
       senderName: null,
-      mimeType: file.type || "video/mp4",
+      mimeType: baseMime,
       source: "web",
       originalName,
+      mediaType: mediaKind,
+      parts,
+      splitConsent,
     });
     store.markQueued(
       jobId,
       path.relative(config.storageDir, inputPath),
-      file.type || "video/mp4",
+      baseMime,
       buffer.length,
-      probe.durationSeconds,
+      durationSeconds,
     );
     console.log(
-      `[web] upload ${jobId}: ${probe.displayWidth}x${probe.displayHeight}, ${probe.durationSeconds.toFixed(1)} dtk, ${(buffer.length / 1e6).toFixed(1)} MB`,
+      `[web] upload ${jobId}: ${mediaKind}, ${mediaInfo}, ${(buffer.length / 1e6).toFixed(1)} MB${parts > 1 ? `, ${parts} bagian` : ""}`,
     );
-    sendJson(response, 202, { jobId, status: "queued" });
+    sendJson(response, 202, { jobId, status: "queued", mediaType: mediaKind, parts });
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
   }
 }
 
-async function serveAdminVideo(
+function outputForPart(job: JobRecord, part: number): string | null {
+  if (!job.outputPath) return null;
+  if (part === 1) return job.outputPath;
+  if (!job.partsJson) return null;
+  try {
+    const parsed: unknown = JSON.parse(job.partsJson);
+    if (!Array.isArray(parsed)) return null;
+    const item = parsed[part - 1] as { outputPath?: unknown } | undefined;
+    return item && typeof item.outputPath === "string"
+      ? item.outputPath
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function serveAdminFile(
   response: ServerResponse,
   id: string,
   store: JobStore,
+  partParam: string | null,
 ): Promise<void> {
   const job = store.getJob(id);
-  if (!job || !job.outputPath) {
-    throw new HttpError(404, "Video tidak ditemukan.");
+  if (!job) {
+    throw new HttpError(404, "Media tidak ditemukan.");
   }
-  const resolved = path.resolve(config.storageDir, job.outputPath);
+  const part = Number(partParam ?? "1");
+  if (
+    !Number.isInteger(part) ||
+    part < 1 ||
+    part > Math.max(1, job.parts)
+  ) {
+    throw new HttpError(400, "Nomor bagian tidak valid.");
+  }
+  const outputRelative = outputForPart(job, part);
+  if (!outputRelative) {
+    throw new HttpError(404, "File hasil tidak ditemukan.");
+  }
+  const resolved = path.resolve(config.storageDir, outputRelative);
   const jobsRoot = path.resolve(config.storageDir, "jobs") + path.sep;
   if (!resolved.startsWith(jobsRoot)) {
-    throw new HttpError(400, "Path video tidak valid.");
+    throw new HttpError(400, "Path file tidak valid.");
   }
   let info;
   try {
     info = await stat(resolved);
   } catch {
-    throw new HttpError(404, "File video tidak ditemukan di server.");
+    throw new HttpError(404, "File hasil tidak ditemukan di server.");
   }
+  const extension = path.extname(resolved).toLowerCase();
+  const mimeType =
+    extension === ".png"
+      ? "image/png"
+      : extension === ".jpg" || extension === ".jpeg"
+        ? "image/jpeg"
+        : "video/mp4";
   response.writeHead(200, {
-    "Content-Type": "video/mp4",
+    "Content-Type": mimeType,
     "Content-Length": info.size,
-    "Content-Disposition": `inline; filename="clearclip-${job.id.slice(0, 8)}.mp4"`,
+    "Content-Disposition": `inline; filename="clearclip-${job.id.slice(0, 8)}-${part}${extension || ".mp4"}"`,
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
@@ -328,10 +423,15 @@ export async function handleJobsApi({
       return true;
     }
 
-    const adminVideoMatch =
-      /^\/api\/admin\/jobs\/([A-Za-z0-9-]+)\/video$/.exec(pathname);
-    if (method === "GET" && adminVideoMatch) {
-      await serveAdminVideo(response, adminVideoMatch[1], store);
+    const adminFileMatch =
+      /^\/api\/admin\/jobs\/([A-Za-z0-9-]+)\/file$/.exec(pathname);
+    if (method === "GET" && adminFileMatch) {
+      await serveAdminFile(
+        response,
+        adminFileMatch[1],
+        store,
+        url.searchParams.get("part"),
+      );
       return true;
     }
 
@@ -365,7 +465,10 @@ export async function handleJobsApi({
       return true;
     }
     if (error instanceof HttpError) {
-      sendJson(response, error.status, { error: error.message });
+      sendJson(response, error.status, {
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+      });
     } else if (error instanceof UserFacingError) {
       sendJson(response, 400, { error: error.message });
     } else {

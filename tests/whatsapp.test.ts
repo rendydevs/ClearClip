@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildImageMasterCaption,
+  buildImagePreviewCaption,
   buildMasterCaption,
   buildPreviewCaption,
+  classifyMedia,
   computeVideoBitrateKbps,
+  extensionForImage,
   extensionForVideo,
   formatDuration,
   isAllowedSender,
   isDirectChatJid,
+  isImageLike,
   isVideoLike,
   normalizeJid,
   normalizePhone,
@@ -143,5 +148,33 @@ describe("video metadata helpers", () => {
     expect(normalizeWhatsAppPhone("123")).toBeNull();
     expect(normalizeWhatsAppPhone("abc")).toBeNull();
     expect(phoneToJid("628123456789")).toBe("628123456789@s.whatsapp.net");
+  });
+
+  it("classifies images and picks safe extensions", () => {
+    expect(classifyMedia("image/jpeg", "foto.jpg")).toBe("image");
+    expect(classifyMedia("image/png", null)).toBe("image");
+    expect(classifyMedia("application/octet-stream", "FOTO.WEBP")).toBe("image");
+    expect(classifyMedia("video/mp4", "klip.mp4")).toBe("video");
+    expect(classifyMedia("application/pdf", "notes.pdf")).toBeNull();
+    expect(isImageLike("image/jpeg", null)).toBe(true);
+    expect(isImageLike("image/gif", "anim.gif")).toBe(false);
+    expect(extensionForImage("image/png", null)).toBe(".png");
+    expect(extensionForImage("image/webp", "x.bin")).toBe(".webp");
+    expect(extensionForImage("image/jpeg", null)).toBe(".jpg");
+  });
+
+  it("adds part labels to captions for split videos", () => {
+    const preview = buildPreviewCaption(45, { index: 1, total: 2 });
+    expect(preview).toContain("Bagian 1 dari 2");
+    const master = buildMasterCaption(45, { index: 2, total: 2 });
+    expect(master).toContain("Bagian 2 dari 2");
+    expect(master).toContain("berurutan");
+    expect(buildPreviewCaption(30)).not.toContain("Bagian");
+  });
+
+  it("builds captions for processed images", () => {
+    expect(buildImagePreviewCaption()).toContain("Gambar");
+    expect(buildImagePreviewCaption()).toContain("dokumen");
+    expect(buildImageMasterCaption()).toContain("gambar");
   });
 });

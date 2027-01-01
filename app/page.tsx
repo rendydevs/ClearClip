@@ -17,9 +17,9 @@ import { TechnicalBackground } from "@/components/technical-background";
 import { cn } from "@/lib/cn";
 
 const SPECS = [
-  { label: "Format", value: "MP4 · MOV" },
-  { label: "Durasi", value: "Maks. 60 detik" },
-  { label: "Output", value: "MP4 · H.264" },
+  { label: "Format", value: "Video · JPG · PNG" },
+  { label: "Durasi", value: "90 dtk/bagian · Maks. 180 dtk" },
+  { label: "Output", value: "MP4 · JPG · PNG" },
   { label: "Akses", value: "Tanpa daftar akun" },
 ];
 
@@ -44,7 +44,7 @@ export default function HomePage() {
                       aria-hidden="true"
                       className="inline-block h-1.5 w-1.5 bg-lime"
                     />
-                    AI Video Enhancer / Story &amp; TikTok
+                    AI Video &amp; Photo Enhancer / Status WhatsApp
                   </p>
                 </Reveal>
 
@@ -59,8 +59,9 @@ export default function HomePage() {
                 <Reveal immediate delay={0.16}>
                   <p className="mt-6 max-w-[47ch] text-base leading-[1.65] text-sand/80 sm:text-[17px]">
                     ClearClip menajamkan detail dan mengurangi noise pada video
-                    dari galeri HP-mu. Unggah, biarkan AI memprosesnya, lalu
-                    bandingkan dan simpan.
+                    dan gambar dari galeri HP-mu. Unggah lewat web, terima
+                    hasilnya lewat WhatsApp, lalu simpan. TikTok masih segera
+                    hadir.
                   </p>
                 </Reveal>
 
@@ -70,7 +71,7 @@ export default function HomePage() {
                       href="/upload"
                       className="group inline-flex h-12 items-center justify-center gap-2 rounded-btn bg-lime px-5 text-sm font-medium text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px"
                     >
-                      Unggah Video
+                      Unggah Video / Gambar
                       <ArrowRightIcon className="h-4 w-4 transition-transform duration-300 ease-standard group-hover:translate-x-0.5" />
                     </a>
                     <a
@@ -161,12 +162,12 @@ export default function HomePage() {
                   </div>
 
                   <h3 className="mt-8 font-display text-[clamp(1.7rem,2.6vw,2.15rem)] font-normal leading-[1.1] tracking-[-0.02em] text-ink">
-                    Pilih video dari galeri.
+                    Pilih video atau gambar.
                   </h3>
                   <p className="mt-3 max-w-[42ch] text-[15px] leading-[1.65] text-ink-soft">
-                    Ambil video MP4 atau MOV langsung dari galeri HP. Durasi
-                    dibatasi 60 detik, dan thumbnail muncul sebelum proses
-                    dimulai.
+                    Ambil video MP4/MOV atau gambar JPG/PNG dari galeri HP.
+                    Video sampai 90 detik diproses utuh; video 90–180 detik
+                    dipecah menjadi dua bagian hanya setelah kamu setuju.
                   </p>
 
                   <div className="mt-auto pt-8" aria-hidden="true">
@@ -199,8 +200,9 @@ export default function HomePage() {
                     Biarkan AI bekerja.
                   </h3>
                   <p className="mt-3 max-w-[38ch] text-[15px] leading-[1.65] text-cream/75">
-                    Satu mode standar menangani kecerahan, ketajaman, dan noise
-                    reduction tanpa perlu kamu atur.
+                    Video low-res bisa memakai Real-ESRGAN 4×; sumber HD dan
+                    gambar memakai restorasi ringan, kecerahan, ketajaman, dan
+                    noise reduction otomatis tanpa perlu kamu atur.
                   </p>
 
                   <div
@@ -283,9 +285,9 @@ export default function HomePage() {
                       Bandingkan, lalu simpan.
                     </h3>
                     <p className="mt-3 max-w-[52ch] text-[15px] leading-[1.65] text-ink-soft">
-                      Geser perbandingan asli dan hasilnya. Kalau belum pas,
-                      ulangi proses; kalau sudah, simpan sebagai MP4 H.264 ke
-                      perangkatmu.
+                      Hasil dikirim lewat WhatsApp sebagai dokumen HD plus
+                      preview, jadi file master tetap utuh. Untuk video dua
+                      bagian, setiap bagian dikirim berurutan.
                     </p>
                     <a
                       href="#demo"
@@ -377,6 +379,45 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* ───────────────────────── TikTok coming soon ───────────────────────── */}
+        <section
+          id="tiktok"
+          className="border-b border-rule/40 bg-paper py-8 md:py-12"
+        >
+          <div className="container-wide">
+            <Reveal>
+              <div className="flex flex-col gap-6 rounded-card border border-rule bg-sand p-6 sm:p-8 md:flex-row md:items-center md:justify-between">
+                <div className="max-w-[62ch]">
+                  <p className="inline-flex items-center gap-3 font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink-soft">
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-5 items-center rounded-pill border border-rule bg-paper px-2 text-[9px] text-ink-soft"
+                    >
+                      Segera hadir
+                    </span>
+                    TikTok / Sistem terpisah
+                  </p>
+                  <h2 className="mt-4 font-display text-[clamp(1.7rem,3vw,2.4rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
+                    Fitur video TikTok belum aktif.
+                  </h2>
+                  <p className="mt-3 text-[15px] leading-[1.65] text-ink-soft">
+                    Kebutuhan dan alur TikTok berbeda dari Status WhatsApp, jadi
+                    sedang kami siapkan sebagai sistem tersendiri. Sementara
+                    ini ClearClip hanya memproses video dan gambar untuk Status
+                    WhatsApp.
+                  </p>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-11 shrink-0 items-center justify-center rounded-pill border border-rule bg-paper px-5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-soft"
+                >
+                  Coming soon
+                </span>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
         {/* ───────────────────────── Final CTA ───────────────────────── */}
         <section className="relative overflow-hidden bg-charcoal py-16 text-cream md:py-24 lg:py-28">
           <TechnicalBackground variant="cta" />
@@ -425,12 +466,12 @@ export default function HomePage() {
                       03 / Mulai
                     </p>
                     <h2 className="mt-5 max-w-[15ch] font-display text-[clamp(2.2rem,5vw,4rem)] font-normal leading-[1.03] tracking-[-0.025em] text-ink">
-                      Video lama layak terlihat jernih lagi.
+                      Media lama layak terlihat jernih lagi.
                     </h2>
                     <p className="mt-5 max-w-[50ch] text-[15px] leading-[1.65] text-ink-soft">
-                      Pakai video yang sudah ada di galerimu. ClearClip
-                      merapikan detail yang hilang karena kompresi, lalu
-                      membiarkan kamu menilai hasilnya sendiri.
+                      Pakai video atau gambar yang sudah ada di galerimu.
+                      ClearClip merapikan detail yang hilang karena kompresi,
+                      lalu mengirim hasilnya lewat WhatsApp.
                     </p>
                   </div>
 
@@ -439,11 +480,11 @@ export default function HomePage() {
                       href="/upload"
                       className="group inline-flex h-12 w-full items-center justify-center gap-2 rounded-btn bg-charcoal px-5 text-sm font-medium text-cream transition-colors duration-300 ease-standard hover:bg-void focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink active:translate-y-px sm:w-auto"
                     >
-                      Unggah Video
+                      Unggah Video / Gambar
                       <ArrowRightIcon className="h-4 w-4 transition-transform duration-300 ease-standard group-hover:translate-x-0.5" />
                     </a>
                     <span className="font-mono text-[10px] uppercase leading-relaxed tracking-[0.14em] text-ink/70">
-                      Tanpa akun · MP4 / MOV · Maks. 60 detik
+                      Tanpa akun · Video maks. 180 dtk (2 bagian) · Gambar
                     </span>
                   </div>
                 </div>

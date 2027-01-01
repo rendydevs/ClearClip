@@ -16,8 +16,8 @@ export function SiteFooter() {
           <div className="max-w-[330px]">
             <Logo />
             <p className="mt-4 text-sm leading-relaxed text-cream/70">
-              Penjernih video untuk momen yang sudah terlanjur dikompres.
-              Dibuat untuk Story, status, dan galeri HP.
+              Penjernih video dan gambar untuk momen yang sudah terlanjur
+              dikompres. Dibuat untuk Status WhatsApp dan galeri HP.
             </p>
           </div>
 
@@ -39,7 +39,7 @@ export function SiteFooter() {
 
         <div className="mt-8 flex flex-col gap-3 border-t border-cream/10 pt-6 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em] text-sage/75 sm:flex-row sm:items-center sm:justify-between">
           <span>© {year} ClearClip</span>
-          <span>MP4 H.264 · Maks. 60 detik · Tanpa akun</span>
+          <span>MP4 H.264 · JPG / PNG · 90 dtk/bagian · Tanpa akun</span>
         </div>
       </div>
     </footer>

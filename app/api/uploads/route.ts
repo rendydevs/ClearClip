@@ -6,7 +6,7 @@ import {
   relayJson,
 } from "@/lib/bot-api";
 import { RateLimiter } from "@/lib/rate-limit";
-import { isVideoLike, normalizeWhatsAppPhone } from "@/lib/whatsapp";
+import { classifyMedia, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,11 +43,13 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const maxMb = limitFromEnv("WA_MAX_INPUT_MB", 100);
-    const maxBytes = maxMb * 1024 * 1024;
+    const maxVideoMb = limitFromEnv("WA_MAX_INPUT_MB", 100);
+    const maxImageMb = limitFromEnv("WA_MAX_IMAGE_MB", 25);
+    const maxDeclaredBytes =
+      Math.max(maxVideoMb, maxImageMb) * 1024 * 1024;
     const declared = Number(request.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > maxBytes + 2_000_000) {
-      return jsonError(413, `Ukuran video melebihi batas ${maxMb} MB.`);
+    if (Number.isFinite(declared) && declared > maxDeclaredBytes + 2_000_000) {
+      return jsonError(413, "Ukuran file melebihi batas server.");
     }
 
     let form: FormData;
@@ -68,22 +70,31 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const videoEntry = form.get("video");
+    const videoEntry = form.get("file") ?? form.get("video");
     if (
       !videoEntry ||
       typeof videoEntry === "string" ||
       typeof (videoEntry as File).arrayBuffer !== "function"
     ) {
-      return jsonError(400, "Pilih file video terlebih dahulu.");
+      return jsonError(400, "Pilih file video atau gambar terlebih dahulu.");
     }
     const video = videoEntry as File;
     const fileName = video.name || "video.mp4";
-    if (!isVideoLike(video.type, fileName)) {
-      return jsonError(415, "Format video harus MP4, MOV, 3GP, atau WebM.");
+    const mediaKind = classifyMedia(video.type, fileName);
+    if (!mediaKind) {
+      return jsonError(
+        415,
+        "Format harus video (MP4, MOV, 3GP, WebM) atau gambar (JPG, PNG, WebP).",
+      );
     }
-    if (video.size <= 0) return jsonError(400, "File video kosong.");
+    if (video.size <= 0) return jsonError(400, "File kosong.");
+    const maxMb = mediaKind === "image" ? maxImageMb : maxVideoMb;
+    const maxBytes = maxMb * 1024 * 1024;
     if (video.size > maxBytes) {
-      return jsonError(413, `Ukuran video melebihi batas ${maxMb} MB.`);
+      return jsonError(
+        413,
+        `Ukuran ${mediaKind === "image" ? "gambar" : "video"} melebihi batas ${maxMb} MB.`,
+      );
     }
 
     const phoneQuota = phoneLimiter.consume(phone);
@@ -97,7 +108,11 @@ export async function POST(request: Request): Promise<Response> {
 
     const outbound = new FormData();
     outbound.append("phone", phone);
-    outbound.append("video", video, fileName);
+    outbound.append("file", video, fileName);
+    outbound.append(
+      "splitConsent",
+      form.get("splitConsent") === "true" ? "true" : "false",
+    );
 
     let upstream: Response;
     try {

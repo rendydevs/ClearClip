@@ -106,7 +106,7 @@ export function SiteHeader() {
             onClick={() => setOpen(false)}
             className="inline-flex h-10 items-center justify-center rounded-pill bg-lime px-4 text-xs font-semibold tracking-[-0.01em] text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px sm:px-5"
           >
-            Unggah Video
+            Unggah Video / Gambar
           </a>
           <button
             ref={toggleRef}
@@ -162,7 +162,7 @@ export function SiteHeader() {
                 onClick={() => setOpen(false)}
                 className="mt-5 inline-flex h-12 items-center justify-center rounded-btn bg-lime px-5 text-sm font-semibold text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime active:translate-y-px"
               >
-                Unggah Video
+                Unggah Video / Gambar
               </a>
             </nav>
           </motion.div>

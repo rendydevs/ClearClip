@@ -6,11 +6,22 @@ function equalSecret(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/** Admin panel is disabled unless explicitly enabled in the environment. */
+export function isAdminPanelEnabled(): boolean {
+  return process.env.ADMIN_PANEL_ENABLED === "true";
+}
+
 /**
  * Returns an error Response when the request is not an authenticated admin,
  * or null when it is allowed.
  */
 export function adminAuthError(request: Request): Response | null {
+  if (!isAdminPanelEnabled()) {
+    return Response.json(
+      { error: "Not found." },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const expected = process.env.ADMIN_TOKEN;
   if (!expected || expected.length < 16) {
     return Response.json(

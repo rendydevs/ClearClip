@@ -50,6 +50,17 @@ function parseAllowlist(raw: string | undefined): string[] {
 }
 
 const projectRoot = process.cwd();
+const statusSegmentSeconds = intFromEnv("WA_STATUS_SEGMENT_SECONDS", 90, 1);
+const maxVideoParts = 2;
+const configuredMaxDuration = intFromEnv(
+  "WA_MAX_DURATION_SECONDS",
+  statusSegmentSeconds * maxVideoParts,
+  1,
+);
+const maxVideoDurationSeconds = Math.min(
+  configuredMaxDuration,
+  statusSegmentSeconds * maxVideoParts,
+);
 
 export const config = {
   storageDir: path.resolve(
@@ -62,8 +73,14 @@ export const config = {
   ),
   panelHost: "127.0.0.1",
   panelPort: intFromEnv("WA_PANEL_PORT", 3999, 1),
-  maxDurationSeconds: intFromEnv("WA_MAX_DURATION_SECONDS", 60, 1),
+  /** WhatsApp Status allows up to 90 seconds per upload (official FAQ). */
+  statusSegmentSeconds,
+  maxVideoParts,
+  maxVideoDurationSeconds,
   maxInputBytes: intFromEnv("WA_MAX_INPUT_MB", 100, 1) * 1024 * 1024,
+  maxImageBytes: intFromEnv("WA_MAX_IMAGE_MB", 25, 1) * 1024 * 1024,
+  imageMaxLongEdge: intFromEnv("WA_IMAGE_MAX_EDGE", 1920, 512),
+  imageUpscaleFloor: intFromEnv("WA_IMAGE_MIN_LONG_EDGE", 1080, 256),
   /** Decimal MB; default leaves margin below the 16 MB video-message cap. */
   targetSizeBytes: Math.floor(
     floatFromEnv("WA_TARGET_SIZE_MB", 15.0, 1) * 1_000_000,
@@ -104,6 +121,9 @@ export const config = {
   aiTimeoutMs: intFromEnv("WA_AI_TIMEOUT_MIN", 30, 1) * 60_000,
   /** Local QA only: mark ready jobs done without sending anything to WhatsApp. */
   testSkipSend: process.env.WA_TEST_SKIP_SEND === "1",
+  /** Hosts allowed to reach the control API through a tunnel (panel stays local). */
+  publicHosts: parseAllowlist(process.env.WA_PUBLIC_HOSTS),
+  allowedOrigins: parseAllowlist(process.env.CLEARCLIP_ALLOWED_ORIGINS),
 };
 
 export type AppConfig = typeof config;

@@ -11,6 +11,8 @@ export type JobStatus =
   | "completed"
   | "failed";
 
+export type MediaType = "video" | "image";
+
 export interface JobRecord {
   id: string;
   messageId: string;
@@ -25,6 +27,11 @@ export interface JobRecord {
   outputBytes: number | null;
   durationSeconds: number | null;
   sendPath: string | null;
+  mediaType: MediaType;
+  parts: number;
+  splitConsent: boolean;
+  /** JSON array of per-part outputs when a long video is split. */
+  partsJson: string | null;
   source: "web" | "whatsapp";
   originalName: string | null;
   error: string | null;
@@ -42,6 +49,9 @@ export interface CreateJobInput {
   mimeType: string | null;
   source?: "web" | "whatsapp";
   originalName?: string | null;
+  mediaType?: MediaType;
+  parts?: number;
+  splitConsent?: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -71,6 +81,10 @@ function mapRow(row: Row): JobRecord {
     outputBytes: nullableNumber(row.output_bytes),
     durationSeconds: nullableNumber(row.duration_seconds),
     sendPath: nullableString(row.send_path),
+    mediaType: row.media_type === "image" ? "image" : "video",
+    parts: Math.max(1, Math.floor(Number(row.parts ?? 1))),
+    splitConsent: Boolean(row.split_consent),
+    partsJson: nullableString(row.parts_json),
     source: row.source === "web" ? "web" : "whatsapp",
     originalName: nullableString(row.original_name),
     error: nullableString(row.error),
@@ -116,6 +130,10 @@ export class JobStore {
         output_bytes INTEGER,
         duration_seconds REAL,
         send_path TEXT,
+        media_type TEXT NOT NULL DEFAULT 'video',
+        parts INTEGER NOT NULL DEFAULT 1,
+        split_consent INTEGER NOT NULL DEFAULT 0,
+        parts_json TEXT,
         source TEXT NOT NULL DEFAULT 'whatsapp',
         original_name TEXT,
         error TEXT,
@@ -138,6 +156,10 @@ export class JobStore {
       ["send_path", "TEXT"],
       ["source", "TEXT NOT NULL DEFAULT 'whatsapp'"],
       ["original_name", "TEXT"],
+      ["media_type", "TEXT NOT NULL DEFAULT 'video'"],
+      ["parts", "INTEGER NOT NULL DEFAULT 1"],
+      ["split_consent", "INTEGER NOT NULL DEFAULT 0"],
+      ["parts_json", "TEXT"],
     ];
     for (const [name, declaration] of migrations) {
       if (!columns.has(name)) {
@@ -152,8 +174,9 @@ export class JobStore {
       .prepare(
         `INSERT OR IGNORE INTO jobs
           (id, message_id, chat_jid, sender_jid, sender_name, status, mime_type,
-           source, original_name, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'receiving', ?, ?, ?, ?, ?)`,
+           source, original_name, media_type, parts, split_consent,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'receiving', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -164,6 +187,9 @@ export class JobStore {
         input.mimeType,
         input.source ?? "whatsapp",
         input.originalName ?? null,
+        input.mediaType ?? "video",
+        input.parts ?? 1,
+        input.splitConsent ? 1 : 0,
         now,
         now,
       );
@@ -175,7 +201,7 @@ export class JobStore {
     inputPath: string,
     mimeType: string,
     inputBytes: number,
-    durationSeconds: number,
+    durationSeconds: number | null,
   ): void {
     this.db
       .prepare(
@@ -215,14 +241,16 @@ export class JobStore {
     id: string,
     outputPath: string,
     outputBytes: number,
-    durationSeconds: number,
+    durationSeconds: number | null,
     sendPath: string | null = null,
+    partsJson: string | null = null,
   ): void {
     this.db
       .prepare(
         `UPDATE jobs
          SET status = 'ready', output_path = ?, output_bytes = ?,
-             duration_seconds = ?, send_path = ?, error = NULL, updated_at = ?
+             duration_seconds = ?, send_path = ?, parts_json = ?,
+             error = NULL, updated_at = ?
          WHERE id = ?`,
       )
       .run(
@@ -230,6 +258,7 @@ export class JobStore {
         outputBytes,
         durationSeconds,
         sendPath,
+        partsJson,
         new Date().toISOString(),
         id,
       );
