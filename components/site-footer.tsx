@@ -7,6 +7,8 @@ const FOOTER_LINKS = [
   { href: "/#demo", label: "Demo" },
   { href: "/#hasil", label: "Galeri" },
   { href: "/#privasi", label: "Privasi" },
+  { href: "/profile", label: "Profil" },
+  { href: "/premium", label: "Premium · Coming soon" },
 ];
 
 export function SiteFooter() {
@@ -45,7 +47,7 @@ export function SiteFooter() {
 
         <div className="mt-8 flex flex-col gap-3 border-t border-cream/10 pt-6 font-mono text-[10px] uppercase leading-relaxed tracking-[0.16em] text-sage/75 sm:flex-row sm:items-center sm:justify-between">
           <span>© {year} ClearClip</span>
-          <span>MP4 H.264 · JPG / PNG · 90 dtk/bagian · Tanpa akun</span>
+          <span>MP4 H.264 · JPG / PNG · 90 dtk/bagian · Tanpa akun permanen</span>
         </div>
       </div>
     </footer>

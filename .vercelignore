@@ -1,0 +1,21 @@
+# Local runtime state, credentials, and dependencies must never be uploaded to Vercel.
+.next/
+node_modules/
+.venv-sr/
+.wa-auth/
+.wa-models/
+storage/
+.git/
+.vercel/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+
+# Not needed for the website build/deployment.
+tests/
+docs/
+feature-map.png
+.agents/
+.codex/

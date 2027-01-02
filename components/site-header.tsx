@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useEffect,
   useRef,
@@ -10,6 +11,7 @@ import { AnimatePresence, useScroll } from "motion/react";
 import * as m from "motion/react-m";
 import { useLenis } from "lenis/react";
 import { Logo } from "@/components/brand/logo";
+import { AccountMenu } from "@/components/account-menu";
 import { CloseIcon, MenuIcon } from "@/components/icons";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -42,7 +44,7 @@ export function SiteHeader() {
   }, [open]);
 
   useEffect(() => {
-    const query = window.matchMedia("(min-width: 1024px)");
+    const query = window.matchMedia("(min-width: 1280px)");
     const onChange = (event: MediaQueryListEvent) => {
       if (event.matches) setOpen(false);
     };
@@ -120,7 +122,7 @@ export function SiteHeader() {
 
         <nav
           aria-label="Navigasi utama"
-          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-6 lg:flex xl:gap-8"
+          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-6 xl:flex xl:gap-7"
         >
           {NAV_LINKS.map((link) => (
             <a
@@ -142,6 +144,7 @@ export function SiteHeader() {
             <span className="sm:hidden">Unggah</span>
             <span className="hidden sm:inline">Unggah Video / Gambar</span>
           </a>
+          <AccountMenu className="hidden xl:block" />
           <ThemeToggle />
           <button
             ref={toggleRef}
@@ -150,7 +153,7 @@ export function SiteHeader() {
             aria-controls="mobile-menu"
             aria-label={open ? "Tutup menu" : "Buka menu"}
             onClick={() => setOpen((value) => !value)}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-btn border border-cream/20 text-cream transition-colors duration-300 ease-standard hover:border-lime hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime lg:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-btn border border-cream/20 text-cream transition-colors duration-300 ease-standard hover:border-lime hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime xl:hidden"
           >
             {open ? (
               <CloseIcon className="h-5 w-5" />
@@ -173,7 +176,7 @@ export function SiteHeader() {
               duration: 0.3,
               ease: [0.4, 0, 0.2, 1],
             }}
-            className="absolute inset-x-0 top-full overflow-hidden border-y border-cream/10 bg-charcoal shadow-modal lg:hidden"
+            className="absolute inset-x-0 top-full overflow-hidden border-y border-cream/10 bg-charcoal shadow-modal xl:hidden"
           >
             <nav
               aria-label="Navigasi mobile"
@@ -192,6 +195,26 @@ export function SiteHeader() {
                   </span>
                 </a>
               ))}
+              <Link
+                href="/profile"
+                onClick={() => setOpen(false)}
+                className="flex min-h-[52px] items-center justify-between border-b border-cream/10 font-mono text-xs uppercase tracking-[0.14em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+              >
+                Profil
+                <span className="font-mono text-[9px] text-sage/70">
+                  Akun sesi
+                </span>
+              </Link>
+              <Link
+                href="/premium"
+                onClick={() => setOpen(false)}
+                className="flex min-h-[52px] items-center justify-between border-b border-cream/10 font-mono text-xs uppercase tracking-[0.14em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
+              >
+                Premium
+                <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-lime">
+                  Coming soon
+                </span>
+              </Link>
               <a
                 href="/upload"
                 onClick={() => setOpen(false)}

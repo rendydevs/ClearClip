@@ -44,8 +44,8 @@ export function ScrollShowcase() {
               <Reveal delay={0.1}>
                 <p className="mx-auto mt-5 max-w-[54ch] text-sm leading-relaxed text-sand/75 sm:text-base">
                   Bukan filter baru. Detail yang hilang karena kompresi
-                  dirapikan sebelum file dikirim ke WhatsApp, supaya unggahan
-                  tetap terlihat seperti niatmu.
+                  dirapikan sebelum file dikirim Licita ke grup ClearClip,
+                  supaya unggahan tetap terlihat seperti niatmu.
                 </p>
               </Reveal>
             </div>

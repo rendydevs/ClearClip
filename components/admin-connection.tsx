@@ -30,6 +30,8 @@ interface ConnectionInfo {
   serverName: string;
   pairing?: PairingInfo | null;
   branding?: BrandingInfo;
+  deliveryMode?: string;
+  managedBy?: "hermes" | "clearclip";
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -337,6 +339,85 @@ export function AdminConnection({ token }: { token: string }) {
     (connection && connection.status !== "open"
       ? "Belum ada akun tertaut"
       : connection?.serverName || "Server WhatsApp");
+
+  if (connection?.managedBy === "hermes" && !loadError) {
+    return (
+      <section className="mt-8 rounded-card border border-rule bg-sand p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-soft">
+              Koneksi server
+            </p>
+            <h2 className="mt-2 font-display text-[clamp(1.6rem,3vw,2rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
+              WhatsApp &amp; bot
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex h-6 items-center rounded-pill border border-ink/20 bg-paper px-2.5 font-mono text-[9px] uppercase tracking-[0.12em] text-ink">
+              Dikelola Hermes
+            </span>
+            <span
+              className={cn(
+                "inline-flex h-6 items-center rounded-pill px-2.5 font-mono text-[9px] uppercase tracking-[0.12em]",
+                STATUS_STYLE[status] ?? "bg-paper text-ink-soft",
+              )}
+            >
+              {statusLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadConnection(true)}
+              disabled={busy !== null}
+              className="inline-flex h-8 items-center rounded-btn border border-rule bg-paper px-3 font-mono text-[9px] uppercase tracking-[0.12em] text-ink-soft transition-colors duration-300 ease-standard hover:border-ink disabled:opacity-50"
+            >
+              {busy === "refresh" ? "Memuat…" : "Cek status"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          <div className="rounded-btn border border-rule/60 bg-paper p-4">
+            <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-soft">
+              Akun tertaut
+            </p>
+            <p className="mt-2 text-sm font-medium text-ink">{accountLabel}</p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+              {connection.selfNumber
+                ? `Nomor bot ${connection.selfNumber}`
+                : `Server ${connection.serverName}`}
+            </p>
+          </div>
+          <div className="rounded-btn border border-rule/60 bg-paper p-4">
+            <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-ink-soft">
+              Sesi WhatsApp
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              Hermes memegang satu-satunya sesi WhatsApp. ClearClip berjalan
+              sebagai worker dan mengirim hasil lewat bridge Hermes, tanpa
+              membuka koneksi WhatsApp kedua.
+            </p>
+            <p className="mt-3 text-xs leading-relaxed text-muted">
+              Kontrol on/off, restart, status, traffic, dan mode algoritma
+              dilakukan lewat chat Hermes.
+            </p>
+          </div>
+        </div>
+
+        {connection.lastError && (
+          <p
+            role="alert"
+            className="mt-3 rounded-btn border border-orange/40 bg-orange/5 px-4 py-3 text-sm leading-relaxed text-orange"
+          >
+            {connection.lastError}
+          </p>
+        )}
+        <p className="mt-5 border-t border-rule/30 pt-4 text-xs leading-relaxed text-muted">
+          Panel ini hanya menampilkan status. Penggantian nomor, QR, dan
+          branding WhatsApp sengaja dikunci agar tidak menimpa sesi Licita.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="mt-8 rounded-card border border-rule bg-sand p-5 sm:p-6">

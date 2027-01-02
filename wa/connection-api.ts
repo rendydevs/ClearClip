@@ -57,6 +57,8 @@ function publicConnection(state: BotState) {
     pairing: state.pairing,
     branding: state.branding,
     serverName: config.serverName,
+    deliveryMode: config.deliveryMode,
+    managedBy: config.groupMode ? "hermes" : "clearclip",
   };
 }
 

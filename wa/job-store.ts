@@ -19,6 +19,8 @@ export interface JobRecord {
   chatJid: string;
   senderJid: string;
   senderName: string | null;
+  /** Normalized uploader phone for live group-membership rechecks. */
+  recipientPhone: string | null;
   status: JobStatus;
   inputPath: string | null;
   outputPath: string | null;
@@ -76,6 +78,7 @@ export interface CreateJobInput {
   chatJid: string;
   senderJid: string;
   senderName: string | null;
+  recipientPhone?: string | null;
   mimeType: string | null;
   source?: "web" | "whatsapp";
   originalName?: string | null;
@@ -103,6 +106,7 @@ function mapRow(row: Row): JobRecord {
     chatJid: String(row.chat_jid),
     senderJid: String(row.sender_jid),
     senderName: nullableString(row.sender_name),
+    recipientPhone: nullableString(row.recipient_phone),
     status: row.status as JobStatus,
     inputPath: nullableString(row.input_path),
     outputPath: nullableString(row.output_path),
@@ -153,6 +157,7 @@ export class JobStore {
         chat_jid TEXT NOT NULL,
         sender_jid TEXT NOT NULL,
         sender_name TEXT,
+        recipient_phone TEXT,
         status TEXT NOT NULL,
         input_path TEXT,
         output_path TEXT,
@@ -193,6 +198,7 @@ export class JobStore {
       ["split_consent", "INTEGER NOT NULL DEFAULT 0"],
       ["parts_json", "TEXT"],
       ["media_cleared_at", "TEXT"],
+      ["recipient_phone", "TEXT"],
     ];
     for (const [name, declaration] of migrations) {
       if (!columns.has(name)) {
@@ -206,10 +212,10 @@ export class JobStore {
     const result = this.db
       .prepare(
         `INSERT OR IGNORE INTO jobs
-          (id, message_id, chat_jid, sender_jid, sender_name, status, mime_type,
-           source, original_name, media_type, parts, split_consent,
-           created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'receiving', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, message_id, chat_jid, sender_jid, sender_name, recipient_phone,
+           status, mime_type, source, original_name, media_type, parts,
+           split_consent, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'receiving', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -217,6 +223,7 @@ export class JobStore {
         input.chatJid,
         input.senderJid,
         input.senderName,
+        input.recipientPhone ?? null,
         input.mimeType,
         input.source ?? "whatsapp",
         input.originalName ?? null,

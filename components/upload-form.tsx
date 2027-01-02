@@ -36,7 +36,6 @@ type VerificationPhase =
   | "idle"
   | "sending"
   | "awaiting_code"
-  | "verifying"
   | "verified"
   | "error";
 
@@ -46,12 +45,16 @@ interface VerificationSession {
   codeExpiresAt: number;
   resendAt: number;
   uploadLimit: number;
+  verificationCode: string;
+  command: string;
+  waMeUrl: string | null;
+  groupInviteUrl: string | null;
 }
 
 const PROGRESS_STEPS = [
   "Mengunggah file",
   "Memproses media",
-  "Mengirim ke WhatsApp",
+  "Mengirim lewat Hermes",
   "Selesai",
 ];
 
@@ -138,7 +141,11 @@ async function submitUpload({
   return fetch("/api/uploads", { method: "POST", body: buildForm() });
 }
 
-export function UploadForm() {
+export function UploadForm({
+  groupInviteUrl: initialGroupInviteUrl = null,
+}: {
+  groupInviteUrl?: string | null;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
@@ -156,7 +163,11 @@ export function UploadForm() {
   const [verificationError, setVerificationError] = useState<string | null>(
     null,
   );
-  const [verificationCode, setVerificationCode] = useState("");
+  const [groupInviteUrl, setGroupInviteUrl] = useState<string | null>(
+    initialGroupInviteUrl,
+  );
+  const [verifiedName, setVerifiedName] = useState<string | null>(null);
+  const [copiedCommand, setCopiedCommand] = useState(false);
   const [verifiedUntil, setVerifiedUntil] = useState<number | null>(null);
   const [remainingUploads, setRemainingUploads] = useState<number | null>(null);
   const [activeVerificationUntil, setActiveVerificationUntil] = useState<
@@ -171,7 +182,6 @@ export function UploadForm() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const codeInputRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
   const tipTimerRef = useRef<number | null>(null);
   const [tipVisible, setTipVisible] = useState(false);
@@ -264,10 +274,87 @@ export function UploadForm() {
     setVerificationError(
       "Masa verifikasi 10 menit sudah habis. Minta kode verifikasi baru.",
     );
-    setVerificationCode("");
     setVerifiedUntil(null);
     setRemainingUploads(null);
+    setVerifiedName(null);
   }, [clock, verificationPhase, verifiedUntil]);
+
+  // The inbound code flow has no "confirm" button. Poll the challenge started
+  // by this browser until Licita receives the user's WhatsApp message and the
+  // backend marks the session verified.
+  useEffect(() => {
+    if (
+      verificationPhase !== "awaiting_code" ||
+      !verification ||
+      !verification.phone ||
+      !verification.token
+    ) {
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      if (Date.now() >= verification.codeExpiresAt) return;
+      try {
+        const response = await fetch("/api/verify/status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: verification.phone,
+            verificationToken: verification.token,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          status?: string;
+          expiresAt?: number;
+          remainingUploads?: number;
+          identity?: { displayName?: string };
+        };
+        if (!cancelled && response.ok) {
+          if (
+            data.status === "verified" &&
+            typeof data.expiresAt === "number" &&
+            data.expiresAt > Date.now()
+          ) {
+            setVerifiedUntil(data.expiresAt);
+            setRemainingUploads(
+              typeof data.remainingUploads === "number"
+                ? data.remainingUploads
+                : verification.uploadLimit,
+            );
+            setVerifiedName(
+              typeof data.identity?.displayName === "string"
+                ? data.identity.displayName
+                : null,
+            );
+            setVerificationError(null);
+            setVerificationPhase("verified");
+            setClock(Date.now());
+            return;
+          }
+          if (data.status === "invalid") {
+            setVerification(null);
+            setVerificationPhase("error");
+            setVerificationError(
+              "Sesi verifikasi tidak valid. Buat kode baru dari halaman ini.",
+            );
+            return;
+          }
+        }
+      } catch {
+        // Network hiccups are retried until the code expires.
+      }
+      if (!cancelled) timer = window.setTimeout(poll, 1600);
+    };
+
+    timer = window.setTimeout(poll, 1200);
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [verification, verificationPhase]);
 
   useEffect(() => {
     let cancelled = false;
@@ -328,6 +415,7 @@ export function UploadForm() {
           status?: string;
           expiresAt?: number;
           remainingUploads?: number;
+          identity?: { displayName?: string };
         };
         if (
           cancelled ||
@@ -346,6 +434,10 @@ export function UploadForm() {
           resendAt: 0,
           uploadLimit:
             typeof saved.uploadLimit === "number" ? saved.uploadLimit : 4,
+          verificationCode: "",
+          command: "",
+          waMeUrl: null,
+          groupInviteUrl: null,
         });
         setVerifiedUntil(data.expiresAt);
         setRemainingUploads(
@@ -354,6 +446,11 @@ export function UploadForm() {
             : typeof saved.remainingUploads === "number"
               ? saved.remainingUploads
               : null,
+        );
+        setVerifiedName(
+          typeof data.identity?.displayName === "string"
+            ? data.identity.displayName
+            : null,
         );
         setVerificationError(null);
         setVerificationPhase("verified");
@@ -400,10 +497,12 @@ export function UploadForm() {
     setVerification(null);
     setVerificationPhase("idle");
     setVerificationError(null);
-    setVerificationCode("");
     setVerifiedUntil(null);
     setRemainingUploads(null);
     setActiveVerificationUntil(null);
+    setGroupInviteUrl(initialGroupInviteUrl);
+    setVerifiedName(null);
+    setCopiedCommand(false);
   }
 
   async function startVerification() {
@@ -417,10 +516,11 @@ export function UploadForm() {
       return;
     }
     setVerificationError(null);
-    setVerificationCode("");
     setVerification(null);
     setVerifiedUntil(null);
     setRemainingUploads(null);
+    setVerifiedName(null);
+    setCopiedCommand(false);
     setVerificationPhase("sending");
     try {
       const response = await fetch("/api/verify/start", {
@@ -433,9 +533,20 @@ export function UploadForm() {
         expiresAt?: number;
         resendAfterSeconds?: number;
         uploadLimit?: number;
+        deliveryMode?: string;
+        verificationCode?: string;
+        verificationCommand?: string;
+        waMeUrl?: string | null;
+        groupInviteUrl?: string | null;
         error?: string;
         code?: string;
       };
+      const inviteFromServer =
+        typeof data.groupInviteUrl === "string" &&
+        data.groupInviteUrl.startsWith("https://chat.whatsapp.com/")
+          ? data.groupInviteUrl
+          : null;
+      if (inviteFromServer) setGroupInviteUrl(inviteFromServer);
       if (
         data.code === "VERIFICATION_ACTIVE" &&
         typeof data.expiresAt === "number" &&
@@ -446,9 +557,13 @@ export function UploadForm() {
       if (
         !response.ok ||
         !data.verificationToken ||
-        typeof data.expiresAt !== "number"
+        typeof data.expiresAt !== "number" ||
+        typeof data.verificationCode !== "string" ||
+        typeof data.verificationCommand !== "string"
       ) {
-        throw new Error(data.error || "Gagal mengirim kode verifikasi.");
+        throw new Error(
+          data.error || "Gagal membuat challenge verifikasi. Coba lagi.",
+        );
       }
       setVerification({
         phone: normalizedPhone,
@@ -457,103 +572,36 @@ export function UploadForm() {
         resendAt:
           Date.now() + Math.max(30, data.resendAfterSeconds ?? 60) * 1000,
         uploadLimit: data.uploadLimit ?? 4,
+        verificationCode: data.verificationCode,
+        command: data.verificationCommand,
+        waMeUrl:
+          typeof data.waMeUrl === "string" &&
+          data.waMeUrl.startsWith("https://wa.me/")
+            ? data.waMeUrl
+            : null,
+        groupInviteUrl: inviteFromServer,
       });
       setActiveVerificationUntil(null);
       setVerificationPhase("awaiting_code");
       setClock(Date.now());
-      window.requestAnimationFrame(() => codeInputRef.current?.focus());
     } catch (startError) {
       setVerification(null);
       setVerificationPhase("error");
       setVerificationError(
         startError instanceof Error
           ? startError.message
-          : "Gagal mengirim kode verifikasi.",
+          : "Gagal membuat challenge verifikasi.",
       );
     }
   }
 
-  async function confirmVerification() {
-    if (
-      !verification ||
-      verification.phone !== normalizedPhone ||
-      verificationPhase === "verifying" ||
-      busy
-    ) {
-      return;
-    }
-    const code = verificationCode.replace(/\D/g, "");
-    if (code.length !== 6) {
-      setVerificationError("Masukkan 6 digit kode verifikasi.");
-      codeInputRef.current?.focus();
-      return;
-    }
-    if (codeExpired) {
-      setVerificationError(
-        "Kode verifikasi sudah kedaluwarsa. Minta kode baru.",
-      );
-      return;
-    }
-    setVerificationError(null);
-    setVerificationPhase("verifying");
+  async function copyVerificationCommand() {
+    if (!verification?.command) return;
     try {
-      const response = await fetch("/api/verify/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: verification.phone,
-          verificationToken: verification.token,
-          code,
-        }),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
-        status?: string;
-        expiresAt?: number;
-        uploadLimit?: number;
-        remainingUploads?: number;
-        error?: string;
-        code?: string;
-      };
-      if (
-        !response.ok ||
-        data.status !== "verified" ||
-        typeof data.expiresAt !== "number"
-      ) {
-        const message = data.error || "Kode verifikasi gagal diverifikasi.";
-        if (data.code === "INVALID_VERIFICATION_CODE") {
-          setVerificationCode("");
-          setVerificationPhase("awaiting_code");
-          setVerificationError(message);
-          window.requestAnimationFrame(() => codeInputRef.current?.focus());
-          return;
-        }
-        if (
-          data.code === "VERIFICATION_ACTIVE" &&
-          typeof data.expiresAt === "number" &&
-          data.expiresAt > Date.now()
-        ) {
-          setActiveVerificationUntil(data.expiresAt);
-        }
-        setVerification(null);
-        setVerificationPhase("error");
-        setVerificationError(message);
-        return;
-      }
-      setVerifiedUntil(data.expiresAt);
-      setRemainingUploads(
-        data.remainingUploads ?? data.uploadLimit ?? verification.uploadLimit,
-      );
-      setVerificationError(null);
-      setVerificationCode("");
-      setVerificationPhase("verified");
-      setClock(Date.now());
-    } catch (confirmError) {
-      setVerificationPhase("awaiting_code");
-      setVerificationError(
-        confirmError instanceof Error
-          ? confirmError.message
-          : "Verifikasi gagal. Coba lagi.",
-      );
+      await navigator.clipboard.writeText(verification.command);
+      setCopiedCommand(true);
+    } catch {
+      setCopiedCommand(false);
     }
   }
 
@@ -666,7 +714,7 @@ export function UploadForm() {
       resetVerification();
     } else {
       setVerificationError(null);
-      setVerificationCode("");
+      setCopiedCommand(false);
     }
     setFile(null);
     setPreviewUrl(null);
@@ -760,7 +808,7 @@ export function UploadForm() {
       Date.now() >= verifiedUntil
     ) {
       setError(
-        "Verifikasi nomor WhatsApp terlebih dahulu. Minta kode, lalu masukkan kode dari WhatsApp di kolom verifikasi.",
+        "Verifikasi nomor WhatsApp terlebih dahulu. Buat kode di halaman ini, lalu kirim kode itu dari WhatsApp kamu ke Licita.",
       );
       return;
     }
@@ -805,6 +853,7 @@ export function UploadForm() {
         jobId?: string;
         error?: string;
         code?: string;
+        groupInviteUrl?: string | null;
         verification?: {
           expiresAt?: number;
           remainingUploads?: number;
@@ -819,6 +868,12 @@ export function UploadForm() {
             "Video lebih dari 90 detik dan akan dibagi menjadi dua bagian. Centang persetujuan lalu kirim ulang.",
         );
         return;
+      }
+      if (
+        typeof data.groupInviteUrl === "string" &&
+        data.groupInviteUrl.startsWith("https://chat.whatsapp.com/")
+      ) {
+        setGroupInviteUrl(data.groupInviteUrl);
       }
       if (!response.ok || !data.jobId) {
         if (
@@ -879,35 +934,22 @@ export function UploadForm() {
           Terkirim
         </p>
         <h2 className="mt-3 font-display text-[clamp(1.8rem,3vw,2.4rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
-          Selesai. Cek WhatsApp Anda.
+          Selesai. Cek grup ClearClip.
         </h2>
         <p className="mt-4 max-w-[52ch] text-[15px] leading-relaxed text-ink-soft">
-          {doneIsImage ? (
-            <>
-              Gambar HD dikirim sebagai <strong>dokumen</strong> di chat
-              WhatsApp. Unduh dan simpan ke galeri. Gambar preview juga dikirim
-              di chat yang sama.
-            </>
-          ) : jobParts > 1 ? (
-            <>
-              Video dikirim dalam <strong>{jobParts} bagian berurutan</strong>{" "}
-              (masing-masing maksimal 90 detik) agar bisa diunggah sebagai
-              Status. Setiap bagian dikirim sebagai dokumen HD dan video
-              preview.
-            </>
-          ) : (
-            <>
-              File master HD dikirim sebagai <strong>dokumen</strong> di chat
-              WhatsApp. Unduh dan simpan ke galeri untuk kualitas terbaik.
-              Video preview juga dikirim di chat yang sama agar mudah ditonton
-              atau di-forward.
-            </>
-          )}
+          {doneIsImage
+            ? "Gambar hasil ClearClip sudah dikirim Licita ke grup ClearClip."
+            : jobParts > 1
+              ? `Video dikirim dalam ${jobParts} bagian berurutan ke grup ClearClip.`
+              : "Video hasil ClearClip sudah dikirim Licita ke grup ClearClip."}{" "}
+          Nama kamu ditandai di setiap pesan, jadi tidak tertukar dengan
+          kiriman anggota lain. Buka grup dan simpan hasilnya sebelum pesan
+          dihapus.
         </p>
         <p className="mt-4 max-w-[52ch] text-xs leading-relaxed text-muted">
-          File di server sudah dihapus otomatis setelah pengiriman. Kualitas
-          akhir saat diunggah ke Status tetap mengikuti kompresi WhatsApp.
-          Gunakan file dokumen HD untuk hasil paling jernih.
+          Setiap pesan hasil di grup dilengkapi pemberitahuan dan dihapus
+          otomatis dalam 5 menit. File sementara di server sudah dihapus
+          setelah pengiriman berhasil.
         </p>
         {verificationPhase === "verified" && remainingUploads !== null && (
           <p
@@ -949,7 +991,7 @@ export function UploadForm() {
             Form unggah
           </p>
           <h2 className="mt-3 font-display text-[clamp(1.75rem,3vw,2.35rem)] font-normal leading-[1.08] tracking-[-0.02em] text-ink">
-            Pilih video atau gambar &amp; nomor tujuan.
+            Pilih media, verifikasi, lalu kirim ke grup.
           </h2>
         </div>
         <span className="inline-flex h-7 items-center rounded-pill border border-rule px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-soft">
@@ -1110,7 +1152,7 @@ export function UploadForm() {
             htmlFor="upload-phone"
             className="mb-2 block text-sm font-medium text-ink"
           >
-            Nomor WhatsApp tujuan
+            Nomor WhatsApp kamu
           </label>
           <input
             id="upload-phone"
@@ -1123,8 +1165,7 @@ export function UploadForm() {
             onChange={(event) => handlePhoneChange(event.target.value)}
             disabled={
               busy ||
-              verificationPhase === "sending" ||
-              verificationPhase === "verifying"
+              verificationPhase === "sending"
             }
             aria-invalid={Boolean(phone) && !normalizedPhone}
             aria-describedby="upload-phone-help"
@@ -1134,8 +1175,8 @@ export function UploadForm() {
             id="upload-phone-help"
             className="mt-2 text-xs leading-relaxed text-muted"
           >
-            Hasil diproses dikirim dari nomor WhatsApp server ke nomor ini.
-            Sebelum mengirim, verifikasi bahwa nomor ini benar milikmu.
+            Nomor ini dipakai untuk memastikan kamu anggota grup ClearClip.
+            Hasil gratis dikirim Licita ke grup, bukan ke chat pribadi.
           </p>
           {phone && !normalizedPhone && (
             <p className="mt-2 text-sm text-orange">
@@ -1153,10 +1194,10 @@ export function UploadForm() {
                   Verifikasi nomor
                 </p>
                 <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-ink-soft">
-                  Bot ClearClip mengirim kode 6 digit ke WhatsApp nomor ini.
-                  Masukkan kode di kolom bawah. Kode berlaku 3 menit; setelah
-                  benar, nomor dan koneksi ini terverifikasi selama 10 menit
-                  untuk maksimal 4 unggahan.
+                  Mode gratis memakai grup ClearClip. Masuk ke grup, lalu
+                  kirim kode dari WhatsApp nomormu ke Licita. Tidak ada OTP
+                  yang dikirim ke kamu dan Licita tidak membalas pesan
+                  verifikasi; halaman ini mengecek sendiri.
                 </p>
               </div>
               {verificationPhase === "verified" && (
@@ -1167,16 +1208,14 @@ export function UploadForm() {
               )}
             </div>
 
-            {verification &&
-            (verificationPhase === "awaiting_code" ||
-              verificationPhase === "verifying") ? (
+            {verification && verificationPhase === "awaiting_code" ? (
               <div
                 className="mt-4 rounded-btn border border-rule/60 bg-sand p-4"
                 aria-live="polite"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm text-ink">
-                    Kode dikirim ke{" "}
+                    Mengirim dari WhatsApp{" "}
                     <span className="font-mono text-[13px]">
                       +{verification.phone}
                     </span>
@@ -1189,88 +1228,79 @@ export function UploadForm() {
                   >
                     {codeExpired
                       ? "Kode kedaluwarsa"
-                      : `Kode berlaku ${formatCountdown(
+                      : `Berlaku ${formatCountdown(
                           verification.codeExpiresAt - clock,
                         )}`}
                   </span>
                 </div>
-                <label
-                  htmlFor="upload-verification-code"
-                  className="mt-4 block text-sm font-medium text-ink"
-                >
-                  Kode verifikasi 6 digit
-                </label>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <input
-                    ref={codeInputRef}
-                    id="upload-verification-code"
-                    name="verificationCode"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]*"
-                    maxLength={6}
-                    placeholder="000000"
-                    value={verificationCode}
-                    onChange={(event) =>
-                      setVerificationCode(
-                        event.target.value.replace(/\D/g, "").slice(0, 6),
-                      )
-                    }
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        void confirmVerification();
-                      }
-                    }}
-                    disabled={
-                      busy ||
-                      verificationPhase === "verifying" ||
-                      codeExpired
-                    }
-                    aria-invalid={Boolean(verificationError)}
-                    aria-describedby="upload-verification-help"
-                    className="h-11 w-full rounded-btn border border-rule bg-paper px-4 font-mono text-lg tracking-[0.32em] text-ink placeholder:text-muted/60 transition-colors duration-300 ease-standard focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/25 disabled:opacity-60 sm:max-w-[220px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void confirmVerification()}
-                    disabled={
-                      busy ||
-                      verificationPhase === "verifying" ||
-                      codeExpired ||
-                      verificationCode.length !== 6
-                    }
-                    className="inline-flex h-11 items-center justify-center rounded-btn bg-charcoal px-5 text-sm font-medium text-cream transition-colors duration-300 ease-standard hover:bg-void focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {verificationPhase === "verifying"
-                      ? "Memverifikasi…"
-                      : codeExpired
-                        ? "Kode kedaluwarsa"
-                        : "Verifikasi kode"}
-                  </button>
-                </div>
+                {!codeExpired ? (
+                  <>
+                    <div className="mt-4 rounded-btn border border-rule/70 bg-paper px-3.5 py-3">
+                      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted">
+                        Pesan untuk dikirim ke Licita
+                      </p>
+                      <p className="mt-1.5 break-all font-mono text-xl font-semibold tracking-[0.06em] text-ink">
+                        {verification.command}
+                      </p>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {verification.waMeUrl ? (
+                        <a
+                          href={verification.waMeUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-11 items-center justify-center rounded-btn bg-charcoal px-4 text-sm font-medium text-cream transition-colors duration-300 ease-standard hover:bg-void focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                        >
+                          Buka WhatsApp &amp; kirim
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void copyVerificationCommand()}
+                        className="inline-flex h-11 items-center justify-center rounded-btn border border-rule bg-paper px-4 text-sm font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                      >
+                        {copiedCommand ? "Pesan tersalin" : "Salin pesan"}
+                      </button>
+                      {verification.groupInviteUrl ? (
+                        <a
+                          href={verification.groupInviteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex h-11 items-center justify-center rounded-btn border border-rule bg-paper px-4 text-sm font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                        >
+                          Masuk grup ClearClip
+                        </a>
+                      ) : null}
+                    </div>
+                    <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-muted">
+                      <span
+                        aria-hidden="true"
+                        className="mt-1 h-3.5 w-3.5 shrink-0 animate-spin rounded-pill border-2 border-ink/20 border-t-ink"
+                      />
+                      Menunggu pesan dari WhatsApp nomor ini. Halaman akan
+                      terverifikasi otomatis; jangan tutup halaman.
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-4 text-sm leading-relaxed text-ink-soft">
+                    Kode ini sudah kedaluwarsa. Buat kode baru, lalu kirim
+                    pesannya dari WhatsApp nomor ini.
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p
-                    id="upload-verification-help"
-                    className="max-w-[46ch] text-xs leading-relaxed text-muted"
-                  >
-                    Periksa chat WhatsApp dari bot ClearClip. Kode salah dapat
-                    dicoba lagi, maksimal 5 kali per kode.
+                  <p className="max-w-[46ch] text-xs leading-relaxed text-muted">
+                    Grup hanya bisa diisi admin. Anggota grup dapat saling
+                    melihat nomor, jadi jangan unggah media sensitif.
                   </p>
                   <button
                     type="button"
                     onClick={() => void startVerification()}
-                    disabled={
-                      busy ||
-                      verificationPhase === "verifying" ||
-                      resendRemaining > 0
-                    }
+                    disabled={busy || resendRemaining > 0}
                     className="inline-flex h-9 items-center justify-center rounded-btn border border-rule bg-paper px-3 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {resendRemaining > 0
-                      ? `Kirim ulang dalam ${formatCountdown(resendRemaining)}`
-                      : "Kirim ulang kode"}
+                      ? `Kode baru dalam ${formatCountdown(resendRemaining)}`
+                      : "Buat kode baru"}
                   </button>
                 </div>
                 {verificationError && (
@@ -1286,7 +1316,8 @@ export function UploadForm() {
               <div className="mt-4 rounded-btn border border-ink/20 bg-sand px-3.5 py-3">
                 <p className="flex items-start gap-2 text-sm leading-relaxed text-ink">
                   <CheckIcon className="mt-0.5 h-4 w-4 shrink-0" />
-                  Nomor dan koneksi terverifikasi. Berlaku{" "}
+                  {verifiedName ? `${verifiedName} ` : "Nomor ini "}
+                  terverifikasi dan tercatat di grup ClearClip. Berlaku{" "}
                   {formatCountdown(verifiedRemaining)}, sisa{" "}
                   {remainingUploads ?? verification?.uploadLimit ?? 4} dari{" "}
                   {verification?.uploadLimit ?? 4} unggahan.
@@ -1303,6 +1334,20 @@ export function UploadForm() {
                     masa ini masih berlaku.
                   </p>
                 )}
+                {groupInviteUrl ? (
+                  <p className="mt-2 text-xs leading-relaxed text-muted">
+                    Cek hasil nanti di{" "}
+                    <a
+                      href={groupInviteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink"
+                    >
+                      grup ClearClip
+                    </a>
+                    .
+                  </p>
+                ) : null}
               </div>
             ) : (
               <>
@@ -1322,11 +1367,21 @@ export function UploadForm() {
                     {restoringVerification
                       ? "Memeriksa verifikasi tersimpan…"
                       : verificationPhase === "sending"
-                        ? "Mengirim kode…"
+                        ? "Membuat kode…"
                         : verificationPhase === "error"
-                          ? "Minta kode baru"
-                          : "Kirim kode ke WhatsApp"}
+                          ? "Coba lagi"
+                          : "Buat kode verifikasi"}
                   </button>
+                  {groupInviteUrl && !verification ? (
+                    <a
+                      href={groupInviteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-10 items-center justify-center rounded-btn border border-rule bg-paper px-4 text-xs font-medium text-ink transition-colors duration-300 ease-standard hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                    >
+                      Masuk grup ClearClip
+                    </a>
+                  ) : null}
                   {!normalizedPhone && (
                     <p className="text-xs text-muted">
                       Masukkan nomor yang valid untuk mulai verifikasi.
@@ -1346,6 +1401,20 @@ export function UploadForm() {
                     className="mt-3 text-sm leading-relaxed text-orange"
                   >
                     {verificationError}
+                  </p>
+                )}
+                {groupInviteUrl && (
+                  <p className="mt-3 text-xs leading-relaxed text-muted">
+                    Belum masuk?{" "}
+                    <a
+                      href={groupInviteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-ink underline decoration-rule underline-offset-4 hover:decoration-ink"
+                    >
+                      Gabung grup ClearClip
+                    </a>{" "}
+                    dulu, lalu buat kode lagi.
                   </p>
                 )}
               </>
@@ -1426,13 +1495,14 @@ export function UploadForm() {
         disabled={!canSubmit}
         className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-btn border border-lime bg-lime px-5 text-sm font-semibold text-ink transition-colors duration-300 ease-standard hover:bg-sage focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45"
       >
-        {busy ? "Sedang diproses…" : "Proses & Kirim ke WhatsApp"}
+        {busy ? "Sedang diproses…" : "Proses & Kirim ke Grup"}
         {!busy && <ArrowRightIcon className="h-4 w-4" />}
       </button>
       <p className="mt-3 text-xs leading-relaxed text-muted">
-        Hasil dikirim lewat WhatsApp: file HD sebagai dokumen, lalu preview di
-        chat yang sama. Video lebih dari 90 detik dikirim per bagian setelah
-        kamu menyetujui pemecahannya.
+        Hasil diproses di server lalu dikirim Licita ke grup ClearClip dengan
+        mention nama kamu. Pesan di grup dihapus otomatis dalam 5 menit. Video
+        lebih dari 90 detik dikirim per bagian setelah kamu menyetujui
+        pemecahannya.
       </p>
       </form>
       <UploadTipToast visible={tipVisible} onClose={hideUploadTip} />

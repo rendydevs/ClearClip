@@ -525,6 +525,122 @@ describe("RecipientStore OTP verification", () => {
   });
 });
 
+describe("RecipientStore inbound group verification", () => {
+  const GROUP = "120363434809482609@g.us";
+  const LID = "999111111111@lid";
+
+  it("creates an 8-character inbound code, binds the sender identity, and exposes it only when verified", async () => {
+    const { store } = await openStore();
+    const now = 1_800_000_000_000;
+    const session = store.createVerification({
+      phone: PHONE,
+      ipHash: IP_A,
+      now,
+      codeTtlMs: CODE_TTL_MS,
+      codeStyle: "inbound",
+    });
+    expect(session.code).toMatch(/^[2-9A-HJ-NP-Z]{8}$/);
+    expect(
+      store.verificationStatus({
+        phone: PHONE,
+        token: session.token,
+        now,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }),
+    ).toMatchObject({ status: "pending" });
+
+    const completed = store.completeInboundVerification({
+      phone: PHONE,
+      code: session.code.toLowerCase(),
+      groupJid: GROUP,
+      mentionJid: LID,
+      displayName: "  Pengguna   Uji  ",
+      now: now + 1000,
+      consentTtlMs: VERIFIED_TTL_MS,
+      uploadLimit: UPLOAD_LIMIT,
+    });
+    expect(completed).toEqual({
+      verified: true,
+      expiresAt: now + 1000 + VERIFIED_TTL_MS,
+      remainingUploads: UPLOAD_LIMIT,
+    });
+    const status = store.verificationStatus({
+      phone: PHONE,
+      token: session.token,
+      now: now + 2000,
+      ipHash: IP_A,
+      uploadLimit: UPLOAD_LIMIT,
+    });
+    expect(status).toMatchObject({
+      status: "verified",
+      remainingUploads: UPLOAD_LIMIT,
+      identity: {
+        jid: LID,
+        phone: PHONE,
+        displayName: "Pengguna   Uji",
+        groupJid: GROUP,
+      },
+    });
+    expect(
+      store.completeInboundVerification({
+        phone: PHONE,
+        code: session.code,
+        groupJid: GROUP,
+        mentionJid: LID,
+        displayName: "Pengguna Uji",
+        now: now + 3000,
+        consentTtlMs: VERIFIED_TTL_MS,
+        uploadLimit: UPLOAD_LIMIT,
+      }).verified,
+    ).toBe(true);
+    expect(
+      store.verificationStatus({
+        phone: PHONE,
+        token: session.token,
+        now: now + 1000 + VERIFIED_TTL_MS + 1,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }).status,
+    ).toBe("expired");
+  });
+
+  it("rejects a wrong sender phone, an expired code, and a blocked phone without granting a session", async () => {
+    const { store } = await openStore();
+    const now = 1_800_000_000_000;
+    const session = store.createVerification({
+      phone: PHONE,
+      ipHash: IP_A,
+      now,
+      codeTtlMs: CODE_TTL_MS,
+      codeStyle: "inbound",
+    });
+    const base = {
+      code: session.code,
+      groupJid: GROUP,
+      mentionJid: LID,
+      displayName: "Pengguna",
+      now,
+      consentTtlMs: VERIFIED_TTL_MS,
+      uploadLimit: UPLOAD_LIMIT,
+    };
+    expect(
+      store.completeInboundVerification({ ...base, phone: PHONE_B }),
+    ).toEqual({ verified: false, reason: "invalid_code" });
+    expect(
+      store.completeInboundVerification({
+        ...base,
+        phone: PHONE,
+        now: now + CODE_TTL_MS,
+      }),
+    ).toEqual({ verified: false, reason: "expired" });
+    store.blockRecipient({ phone: PHONE, reason: "test", now });
+    expect(
+      store.completeInboundVerification({ ...base, phone: PHONE }),
+    ).toEqual({ verified: false, reason: "blocked" });
+  });
+});
+
 describe("RecipientStore rate limits", () => {
   it("enforces a sliding-window rate limit", async () => {
     const { store } = await openStore();

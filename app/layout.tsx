@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   ),
   title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
   description:
-    "ClearClip meningkatkan kualitas video dan gambar dari galeri HP agar lebih jernih saat diunggah ke media sosial seperti Status WhatsApp dan TikTok. Terima master HD lewat WhatsApp; integrasi TikTok segera hadir.",
+    "ClearClip meningkatkan kualitas video dan gambar dari galeri HP agar lebih jernih untuk Status WhatsApp. Mode gratis mengirim hasil lewat grup ClearClip yang dikelola Hermes, dengan mention nama dan hapus otomatis 5 menit. Premium segera hadir.",
   applicationName: "ClearClip",
   keywords: [
     "AI video enhancer",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
     description:
-      "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
+      "Tingkatkan kualitas video dan gambar untuk Status WhatsApp. Mode gratis mengirim hasil ke grup ClearClip lewat Hermes dengan mention nama dan hapus otomatis 5 menit. Premium segera hadir.",
     type: "website",
     locale: "id_ID",
     siteName: "ClearClip",
@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "ClearClip — Kualitas video & gambar untuk Status WhatsApp & TikTok",
     description:
-      "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Video sampai 180 detik dibagi dua bagian setelah persetujuan, tanpa daftar akun.",
+      "Tingkatkan kualitas video dan gambar untuk Status WhatsApp. Mode gratis mengirim hasil ke grup ClearClip lewat Hermes dengan mention nama dan hapus otomatis 5 menit. Premium segera hadir.",
   },
   robots: {
     index: true,

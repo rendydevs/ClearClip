@@ -77,8 +77,10 @@ export default function HomePage() {
                     ClearClip meningkatkan kualitas video dan gambar dari
                     galeri HP-mu agar lebih jernih saat diunggah ke media
                     sosial seperti Status WhatsApp dan TikTok. Kirim file asli
-                    lewat web, terima hasil HD lewat WhatsApp, lalu simpan.
-                    Integrasi TikTok masih segera hadir.
+                    lewat web, verifikasi dari WhatsApp, lalu hasilnya dikirim
+                    Licita ke grup ClearClip khusus admin dan dihapus otomatis
+                    dalam 5 menit. Jalur pribadi sedang disiapkan untuk
+                    Premium; integrasi TikTok masih segera hadir.
                   </p>
                 </Reveal>
 
@@ -323,9 +325,10 @@ export default function HomePage() {
                       lines={[[{ text: "Bandingkan, lalu simpan." }]]}
                     />
                     <p className="mt-3 max-w-[52ch] text-[15px] leading-[1.65] text-ink-soft">
-                      Hasil dikirim lewat WhatsApp sebagai dokumen HD plus
-                      preview, jadi file master tetap utuh. Untuk video dua
-                      bagian, setiap bagian dikirim berurutan.
+                      Di mode gratis, Licita mengirim hasil ke grup ClearClip
+                      lewat Hermes. Nama pengunggah ditandai dengan mention,
+                      dan pesan di grup dihapus otomatis dalam 5 menit. Untuk
+                      video dua bagian, tiap bagian dikirim berurutan.
                     </p>
                     <a
                       href="#demo"

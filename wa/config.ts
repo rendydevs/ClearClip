@@ -65,10 +65,36 @@ const maxVideoDurationSeconds = Math.min(
   configuredMaxDuration,
   statusSegmentSeconds * maxVideoParts,
 );
+const deliveryMode =
+  (process.env.CLEARCLIP_DELIVERY_MODE || "private").trim().toLowerCase() ===
+  "group"
+    ? "group"
+    : "private";
+const groupJid = process.env.CLEARCLIP_GROUP_JID?.trim() || null;
+const groupInviteUrl =
+  process.env.CLEARCLIP_GROUP_INVITE_URL?.trim() || null;
+const botNumber =
+  (process.env.CLEARCLIP_BOT_NUMBER || "").replace(/\D/g, "") || null;
+const hermesBridgeToken =
+  process.env.HERMES_BRIDGE_TOKEN?.trim() || null;
+const hermesBridgeUrl = (
+  process.env.HERMES_BRIDGE_URL || "http://127.0.0.1:3000"
+).replace(/\/+$/, "");
 
 export const config = {
   /** Public name shown on the landing page when no WhatsApp account name is available. */
   serverName: process.env.CLEARCLIP_SERVER_NAME?.trim() || "ClearClip",
+  deliveryMode,
+  groupMode: deliveryMode === "group",
+  groupJid,
+  groupInviteUrl:
+    groupInviteUrl?.startsWith("https://chat.whatsapp.com/")
+      ? groupInviteUrl
+      : null,
+  botNumber,
+  groupDeleteSeconds: intFromEnv("CLEARCLIP_GROUP_DELETE_SECONDS", 300, 30),
+  hermesBridgeUrl,
+  hermesBridgeToken,
   storageDir,
   recipientDbPath: process.env.WA_RECIPIENT_DB
     ? path.resolve(projectRoot, process.env.WA_RECIPIENT_DB)

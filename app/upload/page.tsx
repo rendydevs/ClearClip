@@ -1,65 +1,47 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Logo } from "@/components/brand/logo";
-import { ArrowLeftIcon, CheckIcon } from "@/components/icons";
+import { CheckIcon } from "@/components/icons";
+import { PageHeader } from "@/components/page-header";
 import { SiteFooter } from "@/components/site-footer";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { UploadForm } from "@/components/upload-form";
 import { WordReveal } from "@/components/word-reveal";
 
 export const metadata: Metadata = {
   title: "Unggah Video atau Gambar — ClearClip",
   description:
-    "Tingkatkan kualitas video dan gambar untuk unggahan di Status WhatsApp dan TikTok. Format JPG, PNG, WebP, dan HEIC didukung. Verifikasi nomor lewat WhatsApp sebelum mengirim, lalu terima hasil HD.",
+    "Tingkatkan kualitas video dan gambar untuk Status WhatsApp. Verifikasi lewat pesan masuk ke WhatsApp Licita, lalu hasilnya dikirim ke grup ClearClip dan dihapus otomatis dalam 5 menit.",
   alternates: { canonical: "/upload" },
 };
 
 const STEPS = [
   {
-    title: "Pilih file dan verifikasi nomor",
-    body: "Ambil file asli dari galeri, masukkan nomor WhatsApp tujuan, lalu minta kode. Bot ClearClip mengirim kode 6 digit ke WhatsApp; masukkan kode itu di halaman ini. Kode berlaku 3 menit dan verifikasi nomor + koneksi berlaku 10 menit untuk maksimal 4 unggahan.",
+    title: "Masuk grup, lalu verifikasi dari WhatsApp",
+    body: "Masuk grup ClearClip lewat tautan di formulir, buat kode di halaman ini, lalu kirim pesan “VERIFIKASI <kode>” dari WhatsApp nomormu ke Licita. Tidak ada OTP keluar; Licita tidak membalas pesan verifikasi. Kode berlaku 3 menit dan verifikasi berlaku 10 menit untuk maksimal 4 unggahan.",
   },
   {
     title: "Server memproses",
     body: "Video divalidasi, dibersihkan dari artefak kompresi, lalu di-encode ulang sebagai master 1080×1920. Gambar dirapikan dan di-resize ke sisi terpanjang 1080–1920 piksel.",
   },
   {
-    title: "Terima di WhatsApp",
-    body: "Master HD dikirim sebagai dokumen, lalu preview di chat yang sama dari nomor WhatsApp server. Video di atas 90 detik dikirim dalam dua bagian berurutan.",
+    title: "Licita mengirim ke grup",
+    body: "Hasil dikirim Hermes ke grup ClearClip yang hanya bisa diisi admin. Nama pengunggah ditandai sebagai mention, lalu pesan diberi pemberitahuan bahwa semuanya akan dihapus otomatis dalam 5 menit.",
   },
   {
     title: "File langsung dihapus",
-    body: "Setelah hasil terkirim—atau jika proses gagal—file asli, master HD, dan preview dihapus otomatis dari server. Panel hanya menampilkan statistik penggunaan.",
+    body: "Setelah hasil terkirim—atau jika gagal—file sementara di server dihapus. Pesan hasil di grup dihapus otomatis 5 menit kemudian. Simpan hasil dari grup sebelum waktunya habis.",
   },
 ];
 
 export default function UploadPage() {
+  const configuredInvite =
+    process.env.CLEARCLIP_GROUP_INVITE_URL?.trim() || "";
+  const groupInviteUrl = configuredInvite.startsWith(
+    "https://chat.whatsapp.com/",
+  )
+    ? configuredInvite
+    : null;
   return (
     <div className="min-h-screen bg-paper">
-      <header className="border-b border-cream/10 bg-charcoal text-cream">
-        <div className="container-wide flex h-[72px] items-center justify-between gap-4">
-          <Link
-            href="/"
-            aria-label="ClearClip — beranda"
-            className="rounded-btn focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
-          >
-            <Logo />
-          </Link>
-          <nav
-            aria-label="Navigasi halaman unggah"
-            className="flex items-center gap-2 sm:gap-4"
-          >
-            <Link
-              href="/"
-              className="inline-flex min-h-11 items-center gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-sand transition-colors duration-300 ease-standard hover:text-lime focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
-            >
-              <ArrowLeftIcon className="h-4 w-4" />
-              Beranda
-            </Link>
-            <ThemeToggle />
-          </nav>
-        </div>
-      </header>
+      <PageHeader active="upload" />
 
       <main>
         <section className="border-b border-rule/40 bg-charcoal text-cream">
@@ -70,7 +52,7 @@ export default function UploadPage() {
                   aria-hidden="true"
                   className="inline-block h-1.5 w-1.5 bg-lime"
                 />
-                 Unggah Video &amp; Gambar / Kirim ke WhatsApp
+                 Unggah Video &amp; Gambar / Mode Grup Gratis
               </p>
               <WordReveal
                 as="h1"
@@ -84,12 +66,11 @@ export default function UploadPage() {
                 ]}
               />
               <p className="mt-5 max-w-[52ch] text-base leading-[1.65] text-sand/80">
-                 Pilih video atau gambar dari perangkatmu, masukkan nomor
-                  WhatsApp tujuan, lalu masukkan kode 6 digit yang dikirim bot
-                  ClearClip ke WhatsApp. Biarkan server memproses dan mengirim
-                  hasilnya.
-                  Video yang lebih dari 90 detik dipecah menjadi dua bagian
-                  setelah kamu setuju.
+                 Pilih video atau gambar dari perangkatmu, verifikasi lewat
+                  pesan dari WhatsApp ke Licita, lalu biarkan server memproses.
+                  Hasil dikirim Licita ke grup ClearClip dengan mention nama
+                  kamu, lalu dihapus otomatis dalam 5 menit. Video lebih dari
+                  90 detik dipecah dua bagian setelah kamu setuju.
               </p>
             </div>
 
@@ -99,7 +80,7 @@ export default function UploadPage() {
                    ["Format", "Video & gambar"],
                    ["Durasi", "90 dtk/bagian"],
                    ["Ukuran", "100 MB video · 25 MB gambar"],
-                   ["Pengiriman", "WhatsApp server"],
+                   ["Pengiriman", "Grup ClearClip"],
                 ].map(([label, value], index) => (
                   <div
                     key={label}
@@ -121,7 +102,7 @@ export default function UploadPage() {
         <section className="bg-paper py-14 md:py-20">
           <div className="container-wide grid gap-8 lg:grid-cols-12 lg:gap-10">
             <div className="lg:col-span-7">
-              <UploadForm />
+              <UploadForm groupInviteUrl={groupInviteUrl} />
             </div>
 
             <aside className="space-y-5 lg:col-span-5">
@@ -154,8 +135,8 @@ export default function UploadPage() {
                 </p>
                 <ul className="mt-5 space-y-3.5">
                   {[
-                    "Master HD 1080×1920 dikirim sebagai dokumen — file utuh, tanpa kompresi ulang chat. Gambar dikirim sebagai JPG/PNG kualitas tinggi plus preview.",
-                    "Video preview ≤ ±15 MB dikirim untuk ditonton atau di-forward ke Status. Video di atas 90 detik dibagi dua bagian setelah kamu menyetujui.",
+                    "Video hasil diproses dikirim dalam format siap tonton (maks. ±15 MB per bagian); gambar dikirim sebagai gambar kualitas tinggi. Pada mode gratis ini hasil tidak dikirim sebagai dokumen ke chat pribadi.",
+                    "Setiap kiriman ke grup memakai mention asli nama pengunggah dan pemberitahuan bahwa pesan akan dihapus otomatis dalam 5 menit.",
                     "Video sumber low-res ≤30 detik memakai AI super-resolution Real-ESRGAN; sumber HD memakai restorasi ringan + sharpening adaptif. Gambar dipertajam ringan tanpa mengubah rasio.",
                   ].map((item) => (
                     <li key={item} className="flex gap-3">
@@ -167,9 +148,9 @@ export default function UploadPage() {
                   ))}
                 </ul>
                 <p className="mt-5 border-t border-rule/60 pt-4 text-xs leading-relaxed text-sage/75">
-                   WhatsApp membatasi satu Status maksimal 90 detik dan tetap
-                   mengompres video yang diunggah. Gunakan file HD dari dokumen
-                   untuk hasil terbaik.
+                   Grup ClearClip hanya bisa diisi admin. Anggota grup dapat
+                   saling melihat nomor, jadi hindari mengunggah media sensitif.
+                   Simpan hasil dari grup sebelum pesan dihapus.
                 </p>
               </div>
 
@@ -188,8 +169,9 @@ export default function UploadPage() {
               </div>
               <p className="text-xs leading-relaxed text-muted">
                 Dengan mengunggah, kamu setuju file diproses di server
-                ClearClip. File dihapus otomatis setelah terkirim atau gagal
-                diproses; panel hanya menampilkan statistik penggunaan.
+                ClearClip. File sementara server dihapus setelah terkirim atau
+                gagal diproses. Pesan hasil di grup dihapus otomatis dalam 5
+                menit; panel hanya menampilkan statistik penggunaan.
               </p>
             </aside>
           </div>

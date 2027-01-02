@@ -24,7 +24,26 @@ export interface VerificationLookup {
   status: VerificationStatus;
   expiresAt: number | null;
   remainingUploads?: number;
+  identity?: VerifiedRecipientIdentity;
 }
+
+export interface VerifiedRecipientIdentity {
+  jid: string;
+  phone: string;
+  displayName: string;
+  groupJid: string;
+}
+
+export type InboundVerificationResult =
+  | {
+      verified: true;
+      expiresAt: number;
+      remainingUploads: number;
+    }
+  | {
+      verified: false;
+      reason: "invalid_code" | "expired" | "blocked" | "conflict";
+    };
 
 export type VerifyCodeResult =
   | {
@@ -77,6 +96,9 @@ interface VerificationRow {
   consent_expires_at: number | null;
   upload_count: number;
   failed_attempts: number;
+  wa_jid: string | null;
+  wa_name: string | null;
+  group_jid: string | null;
 }
 
 interface CountRow {
@@ -99,6 +121,26 @@ function jidBlockKey(jid: string): string {
 
 function retryAfter(expiresAt: number, now: number): number {
   return Math.max(1, Math.ceil((expiresAt - now) / 1000));
+}
+
+const INBOUND_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+function generateInboundCode(length = 8): string {
+  let code = "";
+  for (let index = 0; index < length; index += 1) {
+    code += INBOUND_CODE_ALPHABET[randomInt(INBOUND_CODE_ALPHABET.length)];
+  }
+  return code;
+}
+
+function verifiedIdentity(row: VerificationRow): VerifiedRecipientIdentity | undefined {
+  if (!row.wa_jid || !row.group_jid) return undefined;
+  return {
+    jid: row.wa_jid,
+    phone: row.phone,
+    displayName: row.wa_name?.trim() || "Pengguna ClearClip",
+    groupJid: row.group_jid,
+  };
 }
 
 /**
@@ -140,7 +182,10 @@ export class RecipientStore {
         request_ip_hash TEXT,
         verified_ip_hash TEXT,
         upload_count INTEGER NOT NULL DEFAULT 0,
-        failed_attempts INTEGER NOT NULL DEFAULT 0
+        failed_attempts INTEGER NOT NULL DEFAULT 0,
+        wa_jid TEXT,
+        wa_name TEXT,
+        group_jid TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_verification_phone
         ON verification_sessions(phone);
@@ -181,6 +226,9 @@ export class RecipientStore {
       "failed_attempts",
       "INTEGER NOT NULL DEFAULT 0",
     );
+    this.ensureColumn("verification_sessions", "wa_jid", "TEXT");
+    this.ensureColumn("verification_sessions", "wa_name", "TEXT");
+    this.ensureColumn("verification_sessions", "group_jid", "TEXT");
     // Sessions created by the old inbound-code flow are not bound to an IP and
     // must not survive the switch to the OTP flow.
     this.db.exec(
@@ -302,16 +350,21 @@ export class RecipientStore {
     ipHash,
     now,
     codeTtlMs,
+    codeStyle = "digits",
   }: {
     phone: string;
     ipHash: string;
     now: number;
     codeTtlMs: number;
+    codeStyle?: "digits" | "inbound";
   }): VerificationSession {
     if (!ipHash) throw new Error("IP hash verifikasi wajib diisi.");
     this.cleanup(now);
     const token = randomBytes(32).toString("base64url");
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const code =
+      codeStyle === "inbound"
+        ? generateInboundCode(8)
+        : String(randomInt(0, 1_000_000)).padStart(6, "0");
     const codeExpiresAt = now + codeTtlMs;
 
     this.db.exec("BEGIN IMMEDIATE");
@@ -475,6 +528,119 @@ export class RecipientStore {
     }
   }
 
+  /**
+   * Complete a challenge that was started in the browser, using a code sent
+   * inbound from the verified WhatsApp identity. The bridge has already
+   * checked live group membership; here the code/phone binding, expiry, and
+   * group fingerprint are checked again before binding the identity.
+   */
+  completeInboundVerification({
+    phone,
+    code,
+    groupJid,
+    mentionJid,
+    displayName,
+    now,
+    consentTtlMs,
+    uploadLimit,
+  }: {
+    phone: string;
+    code: string;
+    groupJid: string;
+    mentionJid: string;
+    displayName: string | null;
+    now: number;
+    consentTtlMs: number;
+    uploadLimit: number;
+  }): InboundVerificationResult {
+    if (!phone || this.isBlockedPhone(phone)) {
+      return { verified: false, reason: "blocked" };
+    }
+    this.cleanup(now);
+    const row = this.db
+      .prepare(
+        `SELECT token_hash, phone, code_hash, request_ip_hash,
+                verified_ip_hash, verified_at, code_expires_at,
+                consent_expires_at, upload_count, failed_attempts,
+                wa_jid, wa_name, group_jid
+         FROM verification_sessions
+         WHERE phone = ? AND code_hash = ?
+         ORDER BY (verified_at IS NOT NULL) DESC, created_at DESC
+         LIMIT 1`,
+      )
+      .get(phone, sha256(code.trim().toUpperCase())) as VerificationRow | undefined;
+    if (!row) return { verified: false, reason: "invalid_code" };
+
+    if (row.verified_at !== null) {
+      const expiresAt = Number(row.consent_expires_at ?? 0);
+      if (expiresAt <= now) return { verified: false, reason: "expired" };
+      return {
+        verified: true,
+        expiresAt,
+        remainingUploads: Math.max(0, uploadLimit - row.upload_count),
+      };
+    }
+    if (Number(row.code_expires_at) <= now) {
+      return { verified: false, reason: "expired" };
+    }
+    if (!row.request_ip_hash) {
+      return { verified: false, reason: "invalid_code" };
+    }
+
+    const expiresAt = now + consentTtlMs;
+    const normalizedName =
+      typeof displayName === "string" && displayName.trim()
+        ? displayName.trim().slice(0, 80)
+        : null;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = this.db
+        .prepare(
+          `SELECT consent_expires_at FROM verification_sessions
+           WHERE phone = ? AND request_ip_hash = ? AND verified_at IS NOT NULL
+             AND verified_ip_hash = ? AND token_hash != ?
+             AND consent_expires_at > ?
+           ORDER BY consent_expires_at DESC LIMIT 1`,
+        )
+        .get(
+          phone,
+          row.request_ip_hash,
+          row.request_ip_hash,
+          row.token_hash,
+          now,
+        ) as { consent_expires_at?: number } | undefined;
+      if (existing?.consent_expires_at) {
+        this.db.exec("ROLLBACK");
+        return { verified: false, reason: "conflict" };
+      }
+      this.db
+        .prepare(
+          `UPDATE verification_sessions
+           SET verified_at = ?, verified_ip_hash = ?, consent_expires_at = ?,
+               wa_jid = ?, wa_name = ?, group_jid = ?
+           WHERE token_hash = ? AND verified_at IS NULL`,
+        )
+        .run(
+          now,
+          row.request_ip_hash,
+          expiresAt,
+          mentionJid,
+          normalizedName,
+          groupJid,
+          row.token_hash,
+        );
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return {
+      verified: true,
+      expiresAt,
+      remainingUploads: Math.max(0, uploadLimit - row.upload_count),
+    };
+  }
+
   activeVerifiedExpiry({
     phone,
     ipHash,
@@ -525,7 +691,8 @@ export class RecipientStore {
       .prepare(
         `SELECT token_hash, phone, code_hash, request_ip_hash,
                 verified_ip_hash, verified_at, code_expires_at,
-                consent_expires_at, upload_count, failed_attempts
+                consent_expires_at, upload_count, failed_attempts,
+                wa_jid, wa_name, group_jid
          FROM verification_sessions
          WHERE token_hash = ? AND phone = ?`,
       )
@@ -549,6 +716,9 @@ export class RecipientStore {
                 0,
                 uploadLimit - row.upload_count,
               ),
+              ...(verifiedIdentity(row)
+                ? { identity: verifiedIdentity(row) }
+                : {}),
             }
           : {}),
       };

@@ -6,11 +6,11 @@ import { WordReveal } from "@/components/word-reveal";
 const PRIVACY_POINTS = [
   {
     title: "Hapus otomatis",
-    body: "File asli, master HD, dan preview dihapus dari server setelah pengiriman selesai—atau jika proses gagal.",
+    body: "File asli, master, dan preview dihapus dari server setelah pengiriman selesai—atau jika proses gagal. Pesan hasil di grup ClearClip dihapus 5 menit kemudian.",
   },
   {
-    title: "Panel tanpa riwayat media",
-    body: "Admin hanya melihat statistik penggunaan. Tidak ada nama file, nomor pengguna, atau tombol unduh.",
+    title: "Grup khusus admin",
+    body: "Hanya Hermes dan admin yang bisa mempublikasikan hasil. Nama pengunggah ditandai; anggota grup dapat saling melihat nomor, jadi hindari media sensitif.",
   },
   {
     title: "Statistik tanpa identitas",
@@ -49,8 +49,10 @@ export function PrivacyPromise() {
             <Reveal delay={0.12}>
               <p className="mt-5 max-w-[52ch] text-base leading-[1.65] text-ink-soft">
                 File yang kamu kirim hanya disimpan selama diperlukan untuk
-                diproses dan dikirim kembali ke WhatsApp. Begitu selesai, file
-                asli, master HD, dan preview dihapus otomatis dari server.
+                diproses dan dikirim ke grup ClearClip. Begitu selesai, file
+                asli, master, dan preview dihapus otomatis dari server; pesan
+                di grup dihapus dalam 5 menit. Grup bersifat khusus admin,
+                tetapi anggotanya dapat saling melihat nomor.
               </p>
             </Reveal>
             <Reveal delay={0.18}>
@@ -78,7 +80,7 @@ export function PrivacyPromise() {
                     </span>
                   </div>
                   <h3 className="mt-6 max-w-[19ch] font-display text-[clamp(1.75rem,3vw,2.35rem)] font-normal leading-[1.1] tracking-[-0.02em] text-cream">
-                    Bukan disimpan. Bukan dibuka siapa pun.
+                    Ditandai, lalu dihapus.
                   </h3>
                   <ul className="mt-7">
                     {PRIVACY_POINTS.map((point, index) => (

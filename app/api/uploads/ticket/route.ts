@@ -56,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(
         {
           error:
-            "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah lalu masukkan kode dari WhatsApp Anda.",
+            "Verifikasi nomor WhatsApp diperlukan. Buat kode di halaman unggah, lalu kirim kode itu dari WhatsApp Anda ke Licita.",
           code: "RECIPIENT_VERIFICATION_REQUIRED",
         },
         { status: 403, headers: { "Cache-Control": "no-store" } },

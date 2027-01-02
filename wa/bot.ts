@@ -36,6 +36,8 @@ import {
 } from "./branding";
 import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
+import { deliverJobToGroup } from "./group-delivery";
+import { getHermesGroupHealth } from "./hermes-bridge";
 import { JobStore, type JobRecord } from "./job-store";
 import { finalizeJobMedia, sweepMediaRetention } from "./media-retention";
 import {
@@ -202,6 +204,12 @@ async function sendText(jid: string, text: string): Promise<void> {
 }
 
 async function safeSendText(jid: string, text: string): Promise<void> {
+  if (config.groupMode) {
+    // In group mode failures are reported on the website/job record. Never
+    // spill error text into the admin-only ClearClip group.
+    console.warn(`[wa] pesan teks mode grup tidak dikirim (${jid.slice(-8)}): ${text.slice(0, 120)}`);
+    return;
+  }
   try {
     await sendText(jid, text);
   } catch (error) {
@@ -234,6 +242,10 @@ async function maybeSendHelp(jid: string): Promise<void> {
 }
 
 async function sendReadyResult(job: JobRecord): Promise<void> {
+  if (config.groupMode) {
+    await deliverJobToGroup(job);
+    return;
+  }
   const current = socket;
   if (!current || state.status !== "open") {
     throw new Error("WhatsApp belum terhubung.");
@@ -441,7 +453,13 @@ async function processQueuedJob(job: JobRecord): Promise<void> {
 
 async function drainReadyJobs(): Promise<void> {
   for (;;) {
-    if (!socket || state.status !== "open" || sendingPaused()) return;
+    if (
+      (!socket && !config.groupMode) ||
+      state.status !== "open" ||
+      sendingPaused()
+    ) {
+      return;
+    }
     const job = store.claimNextReady();
     if (!job) return;
     if (isJobRecipientBlocked(job)) {
@@ -1302,18 +1320,98 @@ async function shutdown(signal: string): Promise<void> {
 process.on("SIGINT", () => void shutdown("SIGINT"));
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
+async function managedConnectionError(): Promise<never> {
+  throw new UserFacingError(
+    "Koneksi WhatsApp ClearClip dikelola oleh Hermes. Atur lewat chat Hermes, bukan panel bot.",
+  );
+}
+
+async function refreshGroupBridgeHealth(): Promise<boolean> {
+  const previous = state.status;
+  try {
+    const health = await getHermesGroupHealth();
+    if (
+      !health.connected ||
+      !health.groupConfigured ||
+      health.groupJid !== config.groupJid
+    ) {
+      throw new Error("Hermes belum terhubung ke grup ClearClip yang dikonfigurasi.");
+    }
+    if (previous !== "open") {
+      console.log(
+        `[wa] mode grup siap: Hermes terhubung; hasil dikirim lewat Hermes (${config.groupJid}).`,
+      );
+    }
+    setState({
+      status: "open",
+      selfName: "Hermes (Licita)",
+      selfNumber: config.botNumber,
+      connectedAt: state.connectedAt ?? new Date().toISOString(),
+      lastError: null,
+      qr: null,
+      qrUpdatedAt: null,
+    });
+    return true;
+  } catch (error) {
+    if (previous !== "reconnecting") {
+      console.warn(
+        `[wa] menunggu Hermes siap untuk mode grup: ${errorMessage(error)}`,
+      );
+    }
+    setState({
+      status: "reconnecting",
+      connectedAt: null,
+      lastError: "Menunggu Hermes dan grup ClearClip siap.",
+      qr: null,
+      qrUpdatedAt: null,
+    });
+    return false;
+  }
+}
+
+function startRetentionTimer(): void {
+  retentionTimer = setInterval(() => {
+    void sweepMediaRetention(store, config.storageDir)
+      .then((sweep) => {
+        if (sweep.clearedJobs > 0 || sweep.removedOrphans > 0) {
+          console.log(
+            `[privasi] ${sweep.clearedJobs} job dibersihkan, ${sweep.removedOrphans} folder yatim dihapus.`,
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(
+          `[privasi] sapuan berkala gagal: ${errorMessage(error)}`,
+        );
+      });
+  }, 60_000);
+}
+
 async function main(): Promise<void> {
   await checkFfmpeg();
+  if (
+    config.groupMode &&
+    (!config.groupJid ||
+      !config.hermesBridgeToken ||
+      !config.groupInviteUrl ||
+      !config.botNumber)
+  ) {
+    throw new Error(
+      "Mode grup membutuhkan CLEARCLIP_GROUP_JID, CLEARCLIP_GROUP_INVITE_URL, CLEARCLIP_BOT_NUMBER, dan HERMES_BRIDGE_TOKEN.",
+    );
+  }
   mkdirSync(config.storageDir, { recursive: true, mode: 0o700 });
   try {
     chmodSync(config.storageDir, 0o700);
   } catch {
     // Best effort.
   }
-  mkdirSync(path.dirname(config.authDbPath), {
-    recursive: true,
-    mode: 0o700,
-  });
+  if (!config.groupMode) {
+    mkdirSync(path.dirname(config.authDbPath), {
+      recursive: true,
+      mode: 0o700,
+    });
+  }
   store.resetStaleJobs();
   try {
     const startupSweep = await sweepMediaRetention(store, config.storageDir);
@@ -1334,10 +1432,14 @@ async function main(): Promise<void> {
     getState: () => state,
     store,
     recipientStore,
-    restartConnection,
-    resetConnection,
-    pairConnection,
-    sendVerificationCode,
+    restartConnection: config.groupMode
+      ? managedConnectionError
+      : restartConnection,
+    resetConnection: config.groupMode ? managedConnectionError : resetConnection,
+    pairConnection: config.groupMode ? managedConnectionError : pairConnection,
+    sendVerificationCode: config.groupMode
+      ? managedConnectionError
+      : sendVerificationCode,
   });
   console.log(`[wa] panel lokal: ${panel.url}`);
   console.log(`[wa] hasil disimpan di: ${config.storageDir}`);
@@ -1350,25 +1452,28 @@ async function main(): Promise<void> {
     );
   }
 
+  if (config.groupMode) {
+    if (!config.hermesBridgeToken) {
+      throw new Error("HERMES_BRIDGE_TOKEN belum dikonfigurasi.");
+    }
+    console.log(
+      `[wa] MODE GRUP aktif — tidak ada koneksi WhatsApp kedua. Hasil diproses lalu dikirim lewat Hermes ke grup ClearClip.`,
+    );
+    await refreshGroupBridgeHealth();
+    pollTimer = setInterval(() => {
+      void refreshGroupBridgeHealth().then((ready) => {
+        if (ready) kickDrain();
+      });
+    }, 3000);
+    startRetentionTimer();
+    return;
+  }
+
   await startSocket();
   pollTimer = setInterval(() => {
     if (state.status === "open") kickDrain();
   }, 2500);
-  retentionTimer = setInterval(() => {
-    void sweepMediaRetention(store, config.storageDir)
-      .then((sweep) => {
-        if (sweep.clearedJobs > 0 || sweep.removedOrphans > 0) {
-          console.log(
-            `[privasi] ${sweep.clearedJobs} job dibersihkan, ${sweep.removedOrphans} folder yatim dihapus.`,
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        console.error(
-          `[privasi] sapuan berkala gagal: ${errorMessage(error)}`,
-        );
-      });
-  }, 60_000);
+  startRetentionTimer();
 }
 
 main().catch((error: unknown) => {

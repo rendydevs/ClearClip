@@ -1,5 +1,15 @@
 # ClearClip
 
+> **Status rilis (2 Januari 2027): mode grup lewat Hermes.** Produksi saat ini
+> memakai `/upload` → verifikasi lewat pesan masuk ke WhatsApp Licita → halaman
+> `/profile` → pengiriman hasil oleh Hermes ke grup ClearClip khusus admin
+> (mention nama + hapus otomatis 5 menit). Hermes satu-satunya pemegang koneksi
+> WhatsApp; worker ClearClip tidak membuka sesi sendiri. Premium masih
+> **Coming soon**. Arsitektur, konfigurasi, dan runbook terbaru ada di
+> [docs/group-mode.md](docs/group-mode.md). Penjelasan OTP keluar dan pengiriman
+> dokumen/privat di bawah ini adalah dokumentasi mode lama yang masih tersimpan
+> di kode untuk pengembangan lanjutan, bukan alur produksi sekarang.
+
 ClearClip meningkatkan kualitas video dan gambar yang sudah terlanjur dikompres agar unggahan di media sosial seperti Status WhatsApp dan TikTok terlihat lebih jernih. Pengguna membuka halaman web, memilih file asli, mengetik nomor WhatsApp tujuan, dan server memproses file itu lalu mengirim master HD beserta preview dari nomor WhatsApp yang tertaut di server.
 
 Saat ini web berjalan di Vercel dan bot WhatsApp berjalan di VPS Ubuntu 24.04 yang diakses lewat HTTPS `https://bot.clearclip.my.id`. Belum ada PostgreSQL atau antrean terdistribusi.

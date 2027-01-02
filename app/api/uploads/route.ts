@@ -92,7 +92,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!verificationToken) {
       return jsonError(
         403,
-        "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah lalu masukkan kode dari WhatsApp Anda.",
+        "Verifikasi nomor WhatsApp diperlukan. Buat kode di halaman unggah, lalu kirim kode itu dari WhatsApp Anda ke Licita.",
       );
     }
 

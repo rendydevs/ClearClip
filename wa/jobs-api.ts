@@ -17,7 +17,15 @@ import { UserFacingError, errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import { probeVideo } from "./processor";
 import { probeImage } from "./image-processor";
-import type { RecipientStore, VerifiedUploadDecision } from "./recipient-store";
+import type {
+  RecipientStore,
+  VerifiedRecipientIdentity,
+  VerifiedUploadDecision,
+} from "./recipient-store";
+import {
+  checkHermesGroupMembership,
+  HermesBridgeError,
+} from "./hermes-bridge";
 import { verifyUploadTicket } from "../lib/upload-ticket";
 
 class HttpError extends Error {
@@ -134,7 +142,9 @@ function quotaMessage(decision: VerifiedUploadDecision): string {
     case "expired":
       return "Masa verifikasi nomor dan koneksi sudah habis. Minta kode verifikasi baru.";
     case "not_verified":
-      return "Kode verifikasi belum dikonfirmasi di halaman unggah.";
+      return config.groupMode
+        ? "Kode verifikasi belum dikonfirmasi lewat WhatsApp Licita."
+        : "Kode verifikasi belum dikonfirmasi di halaman unggah.";
     case "ip_mismatch":
       return "Verifikasi terikat ke koneksi lain. Minta kode baru dari koneksi ini.";
     default:
@@ -152,11 +162,13 @@ function assertRecipientVerified({
   phone: string;
   verificationToken: string;
   ipHash: string;
-}): void {
+}): VerifiedRecipientIdentity | null {
   if (!verificationToken || verificationToken.length > 512) {
     throw new HttpError(
       403,
-      "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah, lalu masukkan kode yang dikirim bot ke WhatsApp Anda.",
+      config.groupMode
+        ? "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah, lalu kirim kode itu ke WhatsApp Licita."
+        : "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah, lalu masukkan kode yang dikirim bot ke WhatsApp Anda.",
       "RECIPIENT_VERIFICATION_REQUIRED",
     );
   }
@@ -174,11 +186,27 @@ function assertRecipientVerified({
     ipHash,
     uploadLimit: config.uploadLimitPerVerification,
   });
-  if (result.status === "verified") return;
+  if (result.status === "verified") {
+    if (!config.groupMode) return null;
+    if (
+      !result.identity ||
+      !config.groupJid ||
+      result.identity.groupJid !== config.groupJid
+    ) {
+      throw new HttpError(
+        403,
+        "Verifikasi grup belum lengkap. Minta kode baru dan kirim dari WhatsApp yang sama.",
+        "GROUP_VERIFICATION_REQUIRED",
+      );
+    }
+    return result.identity;
+  }
   if (result.status === "pending") {
     throw new HttpError(
       403,
-      "Kode verifikasi belum dikonfirmasi di halaman unggah.",
+      config.groupMode
+        ? "Kode verifikasi belum dikonfirmasi lewat WhatsApp Licita."
+        : "Kode verifikasi belum dikonfirmasi di halaman unggah.",
       "RECIPIENT_VERIFICATION_REQUIRED",
     );
   }
@@ -191,14 +219,57 @@ function assertRecipientVerified({
   );
 }
 
+async function assertStillInClearClipGroup(
+  identity: VerifiedRecipientIdentity,
+  phone: string,
+): Promise<void> {
+  try {
+    const membership = await checkHermesGroupMembership({
+      phone,
+      jid: identity.jid,
+    });
+    if (!membership.member) {
+      throw new HttpError(
+        403,
+        "Nomor ini sudah tidak berada di grup ClearClip. Masuk lagi lewat link undangan sebelum mengunggah.",
+        "GROUP_MEMBERSHIP_REQUIRED",
+        config.groupInviteUrl
+          ? { groupInviteUrl: config.groupInviteUrl }
+          : undefined,
+      );
+    }
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (error instanceof HermesBridgeError) {
+      throw new HttpError(
+        503,
+        "Keanggotaan grup belum bisa diperiksa lewat Hermes. Coba lagi beberapa saat lagi.",
+        "HERMES_BRIDGE_UNAVAILABLE",
+      );
+    }
+    throw error;
+  }
+}
+
 function publicJob(job: JobRecord) {
+  const group = config.groupMode;
+  const deleteWindow =
+    config.groupDeleteSeconds % 60 === 0
+      ? `${config.groupDeleteSeconds / 60} menit`
+      : `${config.groupDeleteSeconds} detik`;
   const messages: Record<string, string> = {
     receiving: "Media sedang diunggah ke server.",
     queued: "Media masuk antrean pemrosesan.",
     processing: "Media sedang diproses.",
-    ready: "Media selesai diproses, menunggu dikirim ke WhatsApp.",
-    sending: "Hasil sedang dikirim ke WhatsApp Anda.",
-    completed: "Media sudah dikirim ke WhatsApp Anda dan file di server sudah dihapus otomatis.",
+    ready: group
+      ? "Media selesai diproses, menunggu dikirim ke grup ClearClip."
+      : "Media selesai diproses, menunggu dikirim ke WhatsApp.",
+    sending: group
+      ? "Hasil sedang dikirim ke grup ClearClip lewat Hermes."
+      : "Hasil sedang dikirim ke WhatsApp Anda.",
+    completed: group
+      ? `Media sudah dikirim ke grup ClearClip lewat Hermes dan akan dihapus otomatis dalam ${deleteWindow}.`
+      : "Media sudah dikirim ke WhatsApp Anda dan file di server sudah dihapus otomatis.",
     failed: "Media gagal diproses. Silakan unggah ulang.",
   };
   return {
@@ -283,12 +354,26 @@ async function handleUpload({
   const verificationTokenRaw = form.get("verificationToken");
   const verificationToken =
     typeof verificationTokenRaw === "string" ? verificationTokenRaw : "";
-  assertRecipientVerified({
+  const recipientIdentity = assertRecipientVerified({
     recipientStore,
     phone,
     verificationToken,
     ipHash,
   });
+  if (config.groupMode) {
+    if (
+      !config.groupJid ||
+      !config.hermesBridgeToken ||
+      !recipientIdentity
+    ) {
+      throw new HttpError(
+        503,
+        "Mode grup ClearClip belum dikonfigurasi lengkap di server bot.",
+        "GROUP_MODE_NOT_CONFIGURED",
+      );
+    }
+    await assertStillInClearClipGroup(recipientIdentity, phone);
+  }
 
   if (direct) {
     const ticket = form.get("ticket");
@@ -435,9 +520,14 @@ async function handleUpload({
     store.createReceivingJob({
       id: jobId,
       messageId: `web:${jobId}`,
-      chatJid,
-      senderJid: chatJid,
-      senderName: null,
+      chatJid: config.groupMode ? config.groupJid! : chatJid,
+      senderJid: config.groupMode
+        ? recipientIdentity!.jid
+        : chatJid,
+      senderName: config.groupMode
+        ? recipientIdentity!.displayName
+        : null,
+      recipientPhone: config.groupMode ? phone : null,
       mimeType: baseMime,
       source: "web",
       originalName: null,

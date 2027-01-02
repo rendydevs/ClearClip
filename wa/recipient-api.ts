@@ -1,9 +1,17 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { formatWait, normalizeWhatsAppPhone } from "../lib/whatsapp";
+import {
+  formatWait,
+  normalizeJid,
+  normalizeWhatsAppPhone,
+} from "../lib/whatsapp";
 import { hashClientIp, internalClientIp } from "./client-ip";
 import { config } from "./config";
 import { errorMessage } from "./errors";
+import {
+  checkHermesGroupMembership,
+  HermesBridgeError,
+} from "./hermes-bridge";
 import type { RecipientStore } from "./recipient-store";
 import type { BotState } from "./state";
 
@@ -108,6 +116,7 @@ export function isRecipientApiPath(pathname: string): boolean {
   return (
     pathname === "/api/recipient/verifications" ||
     pathname === "/api/recipient/verifications/confirm" ||
+    pathname === "/api/recipient/verifications/inbound" ||
     pathname === "/api/recipient/verifications/status" ||
     pathname === "/api/admin/sending"
   );
@@ -171,6 +180,42 @@ export async function handleRecipientApi({
           "Nomor ini sudah berhenti menerima pesan ClearClip. Balas MULAI ke bot untuk mengaktifkan kembali.",
         );
       }
+      if (config.groupMode) {
+        if (!config.groupJid || !config.hermesBridgeToken) {
+          throw new HttpError(
+            503,
+            "Mode grup ClearClip belum dikonfigurasi lengkap di server bot.",
+            "GROUP_MODE_NOT_CONFIGURED",
+          );
+        }
+        let membership: Awaited<
+          ReturnType<typeof checkHermesGroupMembership>
+        >;
+        try {
+          membership = await checkHermesGroupMembership({ phone });
+        } catch (error) {
+          if (error instanceof HermesBridgeError) {
+            throw new HttpError(
+              error.status === 409 ? 403 : 503,
+              "Grup ClearClip belum bisa diperiksa lewat Hermes. Coba lagi beberapa saat lagi.",
+              error.code ?? "HERMES_BRIDGE_UNAVAILABLE",
+            );
+          }
+          throw error;
+        }
+        if (!membership.member) {
+          throw new HttpError(
+            403,
+            "Nomor ini belum tergabung di grup ClearClip. Masuk lewat link undangan terlebih dahulu, lalu coba lagi.",
+            "GROUP_MEMBERSHIP_REQUIRED",
+            {
+              ...(config.groupInviteUrl
+                ? { groupInviteUrl: config.groupInviteUrl }
+                : {}),
+            },
+          );
+        }
+      }
       const now = Date.now();
       const ipHash = requireClientIpHash(request);
       const activeExpiry = recipientStore.activeVerifiedExpiry({
@@ -203,7 +248,7 @@ export async function handleRecipientApi({
       if (!phoneCooldown.allowed) {
         throw new HttpError(
           429,
-          `Kode baru baru saja dikirim ke nomor ini. Tunggu ${formatWait(phoneCooldown.retryAfterSeconds ?? 60)} sebelum meminta lagi.`,
+          `Kode baru baru saja dibuat untuk nomor ini. Tunggu ${formatWait(phoneCooldown.retryAfterSeconds ?? 60)} sebelum meminta lagi.`,
           "VERIFY_RATE_LIMITED",
           {
             retryAfterSeconds: phoneCooldown.retryAfterSeconds ?? 60,
@@ -264,23 +309,26 @@ export async function handleRecipientApi({
         ipHash,
         now,
         codeTtlMs: config.recipientCodeTtlMs,
+        codeStyle: config.groupMode ? "inbound" : "digits",
       });
-      try {
-        await sendVerificationCode(
-          phone,
-          session.code,
-          Math.max(1, Math.round(config.recipientCodeTtlMs / 60_000)),
-        );
-      } catch (error) {
-        recipientStore.revokeVerification(session.token);
-        console.error(
-          `[recipient] gagal mengirim kode verifikasi ke nomor berakhiran ${phone.slice(-4)}: ${errorMessage(error)}`,
-        );
-        throw new HttpError(
-          503,
-          "Kode verifikasi gagal dikirim lewat WhatsApp. Coba lagi beberapa saat lagi.",
-          "VERIFICATION_SEND_FAILED",
-        );
+      if (!config.groupMode) {
+        try {
+          await sendVerificationCode(
+            phone,
+            session.code,
+            Math.max(1, Math.round(config.recipientCodeTtlMs / 60_000)),
+          );
+        } catch (error) {
+          recipientStore.revokeVerification(session.token);
+          console.error(
+            `[recipient] gagal mengirim kode verifikasi ke nomor berakhiran ${phone.slice(-4)}: ${errorMessage(error)}`,
+          );
+          throw new HttpError(
+            503,
+            "Kode verifikasi gagal dikirim lewat WhatsApp. Coba lagi beberapa saat lagi.",
+            "VERIFICATION_SEND_FAILED",
+          );
+        }
       }
       sendJson(response, 200, {
         verificationToken: session.token,
@@ -288,6 +336,19 @@ export async function handleRecipientApi({
         codeTtlSeconds: Math.round(config.recipientCodeTtlMs / 1000),
         resendAfterSeconds: Math.round(VERIFY_PHONE_COOLDOWN_MS / 1000),
         uploadLimit: config.uploadLimitPerVerification,
+        deliveryMode: config.deliveryMode,
+        ...(config.groupMode
+          ? {
+              verificationCode: session.code,
+              verificationCommand: `VERIFIKASI ${session.code}`,
+              waMeUrl: config.botNumber
+                ? `https://wa.me/${config.botNumber}?text=${encodeURIComponent(`VERIFIKASI ${session.code}`)}`
+                : null,
+              botNumber: config.botNumber,
+              groupInviteUrl: config.groupInviteUrl,
+              deleteAfterSeconds: config.groupDeleteSeconds,
+            }
+          : {}),
       });
       return true;
     }
@@ -295,6 +356,13 @@ export async function handleRecipientApi({
     if (pathname === "/api/recipient/verifications/confirm") {
       if (method !== "POST") {
         throw new HttpError(405, "Metode tidak didukung.");
+      }
+      if (config.groupMode) {
+        throw new HttpError(
+          410,
+          "Verifikasi dilakukan dengan mengirim kode ke WhatsApp Licita, bukan mengetiknya di website.",
+          "INBOUND_VERIFICATION_REQUIRED",
+        );
       }
       const body = await readJsonBody(request);
       const phone = normalizeWhatsAppPhone(
@@ -377,6 +445,104 @@ export async function handleRecipientApi({
       }
     }
 
+    if (pathname === "/api/recipient/verifications/inbound") {
+      if (method !== "POST") {
+        throw new HttpError(405, "Metode tidak didukung.");
+      }
+      if (!config.groupMode || !config.groupJid) {
+        throw new HttpError(
+          409,
+          "Endpoint verifikasi masuk hanya aktif untuk mode grup.",
+          "GROUP_MODE_REQUIRED",
+        );
+      }
+      const body = await readJsonBody(request);
+      const code =
+        typeof body.code === "string"
+          ? body.code.trim().toUpperCase()
+          : "";
+      const phone = normalizeWhatsAppPhone(
+        typeof body.phone === "string" ? body.phone : "",
+      );
+      const groupJid =
+        typeof body.groupJid === "string" ? normalizeJid(body.groupJid) : "";
+      const mentionJid =
+        typeof body.mentionJid === "string" ? normalizeJid(body.mentionJid) : "";
+      if (!phone || !/^[A-Z0-9]{8}$/.test(code)) {
+        throw new HttpError(400, "Kode atau nomor verifikasi tidak valid.");
+      }
+      if (groupJid !== normalizeJid(config.groupJid)) {
+        throw new HttpError(
+          409,
+          "Grup verifikasi tidak cocok dengan konfigurasi server.",
+          "GROUP_MISMATCH",
+        );
+      }
+      if (
+        body.groupMember !== true ||
+        !/^\d+@(?:lid|s\.whatsapp\.net)$/.test(mentionJid)
+      ) {
+        throw new HttpError(
+          403,
+          "Nomor pengirim tidak terdeteksi sebagai anggota grup ClearClip.",
+          "GROUP_MEMBERSHIP_REQUIRED",
+        );
+      }
+      const displayName =
+        typeof body.displayName === "string"
+          ? body.displayName
+              .replace(/[\u0000-\u001f\u007f]/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 80) || null
+          : null;
+      const result = recipientStore.completeInboundVerification({
+        phone,
+        code,
+        groupJid: normalizeJid(config.groupJid),
+        mentionJid,
+        displayName,
+        now: Date.now(),
+        consentTtlMs: config.recipientConsentTtlMs,
+        uploadLimit: config.uploadLimitPerVerification,
+      });
+      if (result.verified) {
+        sendJson(response, 200, {
+          status: "verified",
+          expiresAt: result.expiresAt,
+          uploadLimit: config.uploadLimitPerVerification,
+          remainingUploads: result.remainingUploads,
+        });
+        return true;
+      }
+      switch (result.reason) {
+        case "invalid_code":
+          throw new HttpError(
+            403,
+            "Kode verifikasi tidak cocok untuk nomor pengirim ini.",
+            "INVALID_VERIFICATION_CODE",
+          );
+        case "expired":
+          throw new HttpError(
+            410,
+            "Kode verifikasi sudah kedaluwarsa.",
+            "VERIFICATION_EXPIRED",
+          );
+        case "blocked":
+          throw new HttpError(
+            403,
+            "Nomor ini diblokir dari ClearClip.",
+            "RECIPIENT_OPTED_OUT",
+          );
+        case "conflict":
+          throw new HttpError(
+            409,
+            "Nomor ini masih memiliki verifikasi aktif.",
+            "VERIFICATION_ACTIVE",
+          );
+      }
+    }
+
     if (pathname === "/api/recipient/verifications/status") {
       if (method !== "POST") {
         throw new HttpError(405, "Metode tidak didukung.");
@@ -393,17 +559,29 @@ export async function handleRecipientApi({
         throw new HttpError(400, "Nomor atau token verifikasi tidak valid.");
       }
       const ipHash = requireClientIpHash(request);
-      sendJson(
-        response,
-        200,
-        recipientStore.verificationStatus({
-          phone,
-          token: verificationToken,
-          now: Date.now(),
-          ipHash,
-          uploadLimit: config.uploadLimitPerVerification,
-        }),
-      );
+      const status = recipientStore.verificationStatus({
+        phone,
+        token: verificationToken,
+        now: Date.now(),
+        ipHash,
+        uploadLimit: config.uploadLimitPerVerification,
+      });
+      const { identity, ...publicStatus } = status;
+      sendJson(response, 200, {
+        ...publicStatus,
+        deliveryMode: config.deliveryMode,
+        ...(identity
+          ? {
+              identity: {
+                displayName: identity.displayName,
+                groupJid: identity.groupJid,
+              },
+            }
+          : {}),
+        ...(config.groupMode
+          ? { deleteAfterSeconds: config.groupDeleteSeconds }
+          : {}),
+      });
       return true;
     }
 
