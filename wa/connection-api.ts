@@ -1,14 +1,16 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import QRCode from "qrcode";
+import { normalizeWhatsAppPhone } from "../lib/whatsapp";
 import { config } from "./config";
-import { errorMessage } from "./errors";
+import { UserFacingError, errorMessage } from "./errors";
 import type { BotState } from "./state";
 
 export interface ConnectionApiDeps {
   getState: () => BotState;
   restartConnection: () => Promise<void>;
   resetConnection: () => Promise<void>;
+  pairConnection: (phone: string) => Promise<void>;
 }
 
 function sendJson(
@@ -52,8 +54,34 @@ function publicConnection(state: BotState) {
     lastMessageAt: state.lastMessageAt,
     qrAvailable: Boolean(state.qr && state.qrUpdatedAt),
     qrUpdatedAt: state.qrUpdatedAt,
+    pairing: state.pairing,
+    branding: state.branding,
     serverName: config.serverName,
   };
+}
+
+async function readJsonBody(
+  request: IncomingMessage,
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const rawChunk of request) {
+    const chunk = Buffer.isBuffer(rawChunk)
+      ? rawChunk
+      : Buffer.from(rawChunk as Uint8Array);
+    total += chunk.length;
+    if (total > 2_000) throw new Error("Body permintaan terlalu besar.");
+    chunks.push(chunk);
+  }
+  try {
+    const payload: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("not an object");
+    }
+    return payload as Record<string, unknown>;
+  } catch {
+    throw new UserFacingError("Body JSON tidak valid.");
+  }
 }
 
 let cachedQr: { stamp: number; buffer: Buffer } | null = null;
@@ -150,17 +178,50 @@ export async function handleConnectionApi({
       return true;
     }
 
+    if (pathname === "/api/admin/connection/pair") {
+      if (method !== "POST") {
+        sendJson(response, 405, { error: "Metode tidak didukung." });
+        return true;
+      }
+      const body = await readJsonBody(request);
+      const phone = normalizeWhatsAppPhone(
+        typeof body.phone === "string" ? body.phone : "",
+      );
+      if (!phone) {
+        sendJson(response, 400, {
+          error:
+            "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
+        });
+        return true;
+      }
+      await deps.pairConnection(phone);
+      sendJson(response, 202, {
+        connection: publicConnection(deps.getState()),
+      });
+      return true;
+    }
+
     sendJson(response, 404, { error: "Endpoint tidak ditemukan." });
     return true;
   } catch (error) {
     console.error(`[connection-api] ${errorMessage(error)}`);
     if (!response.headersSent) {
-      const busy = errorMessage(error).includes("sedang berjalan");
-      sendJson(response, busy ? 409 : 500, {
-        error: busy
-          ? "Aksi koneksi sedang berjalan. Tunggu sebentar lalu coba lagi."
-          : "Aksi koneksi gagal. Periksa log server bot.",
-      });
+      const message = errorMessage(error);
+      const busy = message.includes("sedang berjalan");
+      const pairingError =
+        message.includes("Waktu permintaan kode pairing") ||
+        message.includes("Gagal membuat kode pairing") ||
+        message.includes("sebelum kode pairing");
+      const userFacing = error instanceof UserFacingError;
+      const status = busy ? 409 : userFacing ? 400 : pairingError ? 502 : 500;
+      const publicMessage = busy
+        ? "Aksi koneksi sedang berjalan. Tunggu sebentar lalu coba lagi."
+        : userFacing
+          ? message
+          : pairingError
+            ? message
+            : "Aksi koneksi gagal. Periksa log server bot.";
+      sendJson(response, status, { error: publicMessage });
     } else {
       response.destroy();
     }

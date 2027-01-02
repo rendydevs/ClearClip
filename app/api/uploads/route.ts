@@ -92,7 +92,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!verificationToken) {
       return jsonError(
         403,
-        "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
+        "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah lalu masukkan kode dari WhatsApp Anda.",
       );
     }
 

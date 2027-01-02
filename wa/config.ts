@@ -88,14 +88,22 @@ export const config = {
   imageMaxLongEdge: intFromEnv("WA_IMAGE_MAX_EDGE", 1920, 512),
   imageUpscaleFloor: intFromEnv("WA_IMAGE_MIN_LONG_EDGE", 1080, 256),
   /** Anti-abuse / recipient verification settings. */
-  uploadCooldownSeconds: intFromEnv("UPLOAD_COOLDOWN_SECONDS_PHONE", 600, 0),
-  uploadLimitPerDayPhone: intFromEnv("UPLOAD_LIMIT_PER_DAY_PHONE", 3, 1),
-  uploadLimitPerDayIp: intFromEnv("UPLOAD_LIMIT_PER_DAY_IP", 10, 1),
+  uploadLimitPerVerification: intFromEnv(
+    "UPLOAD_LIMIT_PER_VERIFICATION",
+    4,
+    1,
+  ),
   uploadLimitPerDayGlobal: intFromEnv("UPLOAD_LIMIT_PER_DAY_GLOBAL", 50, 1),
   recipientCodeTtlMs:
-    intFromEnv("RECIPIENT_CODE_TTL_MINUTES", 10, 1) * 60_000,
+    intFromEnv("RECIPIENT_CODE_TTL_MINUTES", 3, 1) * 60_000,
   recipientConsentTtlMs:
-    intFromEnv("RECIPIENT_CONSENT_TTL_MINUTES", 30, 1) * 60_000,
+    intFromEnv("RECIPIENT_CONSENT_TTL_MINUTES", 10, 1) * 60_000,
+  /** Square JPEG used as the WhatsApp profile photo after linking. */
+  whatsappProfileImage: path.resolve(
+    projectRoot,
+    process.env.WA_PROFILE_IMAGE ||
+      "public/images/clearclip-whatsapp-profile.jpg",
+  ),
   pauseSendsByDefault: ["1", "true"].includes(
     (process.env.CLEARCLIP_PAUSE_SENDS ?? "").trim().toLowerCase(),
   ),

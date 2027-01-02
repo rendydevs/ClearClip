@@ -71,7 +71,6 @@ export function phoneCandidatesFromJids(
 }
 
 export type RecipientCommand =
-  | { kind: "verify"; code: string }
   | { kind: "stop" }
   | { kind: "resume" };
 
@@ -81,8 +80,6 @@ export function parseRecipientCommand(
   const value = (text ?? "").trim();
   if (/^(stop|berhenti|unsubscribe)$/i.test(value)) return { kind: "stop" };
   if (/^(mulai|start)$/i.test(value)) return { kind: "resume" };
-  const verify = /^verifikasi\s+(\d{6})$/i.exec(value);
-  if (verify) return { kind: "verify", code: verify[1] };
   return null;
 }
 

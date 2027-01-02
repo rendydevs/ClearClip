@@ -17,9 +17,16 @@ export function internalClientIp(request: IncomingMessage): string | null {
   return firstHeaderValue(request.headers["x-clearclip-client-ip"]);
 }
 
-/** Set by Cloudflare on browser traffic through the bot tunnel. */
+/**
+ * Set by the local reverse proxy (Caddy) on browser traffic. Caddy replaces an
+ * incoming X-Forwarded-For from untrusted clients, so a browser cannot pick
+ * the IP used for verification binding.
+ */
 export function directClientIp(request: IncomingMessage): string | null {
-  return firstHeaderValue(request.headers["cf-connecting-ip"]);
+  return (
+    firstHeaderValue(request.headers["x-forwarded-for"]) ??
+    firstHeaderValue(request.headers["x-real-ip"])
+  );
 }
 
 /** Keep raw client IPs out of the persistent anti-abuse database. */

@@ -56,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(
         {
           error:
-            "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
+            "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah lalu masukkan kode dari WhatsApp Anda.",
           code: "RECIPIENT_VERIFICATION_REQUIRED",
         },
         { status: 403, headers: { "Cache-Control": "no-store" } },
@@ -94,17 +94,28 @@ export async function POST(request: Request): Promise<Response> {
     }
     const statusData = (await statusResponse.json().catch(() => ({}))) as {
       status?: unknown;
+      remainingUploads?: unknown;
     };
     if (statusData.status !== "verified") {
       const message =
         statusData.status === "pending"
-          ? "Verifikasi nomor belum selesai. Kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip."
+          ? "Kode verifikasi belum dikonfirmasi di halaman unggah."
           : statusData.status === "expired"
-            ? "Verifikasi nomor sudah kedaluwarsa. Minta kode baru lalu kirim ulang dari WhatsApp nomor tujuan."
-            : "Verifikasi nomor tidak valid. Minta kode baru lalu kirim dari WhatsApp nomor tujuan.";
+            ? "Masa verifikasi nomor dan koneksi sudah habis. Minta kode verifikasi baru."
+            : "Verifikasi tidak valid untuk nomor dan koneksi ini. Minta kode verifikasi baru.";
       return Response.json(
         { error: message, code: "RECIPIENT_VERIFICATION_REQUIRED" },
         { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (statusData.remainingUploads === 0) {
+      return Response.json(
+        {
+          error:
+            "Batas 4 unggahan untuk verifikasi ini sudah tercapai. Tunggu masa verifikasi berakhir lalu minta kode baru.",
+          code: "VERIFICATION_UPLOAD_LIMIT",
+        },
+        { status: 429, headers: { "Cache-Control": "no-store" } },
       );
     }
 

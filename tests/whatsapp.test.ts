@@ -193,21 +193,13 @@ describe("video metadata helpers", () => {
   });
 });
 
-describe("recipient verification command helpers", () => {
-  it("parses verification, STOP, and MULAI commands", () => {
-    expect(parseRecipientCommand("VERIFIKASI 123456")).toEqual({
-      kind: "verify",
-      code: "123456",
-    });
-    expect(parseRecipientCommand("  verifikasi   654321 ")).toEqual({
-      kind: "verify",
-      code: "654321",
-    });
+describe("recipient command helpers", () => {
+  it("parses STOP and MULAI commands and ignores the retired VERIFIKASI format", () => {
     expect(parseRecipientCommand("STOP")).toEqual({ kind: "stop" });
     expect(parseRecipientCommand("berhenti")).toEqual({ kind: "stop" });
     expect(parseRecipientCommand("MULAI")).toEqual({ kind: "resume" });
     expect(parseRecipientCommand("start")).toEqual({ kind: "resume" });
-    expect(parseRecipientCommand("VERIFIKASI 12345")).toBeNull();
+    expect(parseRecipientCommand("VERIFIKASI 123456")).toBeNull();
     expect(parseRecipientCommand("halo bot")).toBeNull();
   });
 

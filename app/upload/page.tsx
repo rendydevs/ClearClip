@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 const STEPS = [
   {
     title: "Pilih file dan verifikasi nomor",
-    body: "Ambil file asli dari galeri. Sebelum diproses, kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip agar nomor tidak disalahgunakan.",
+    body: "Ambil file asli dari galeri, masukkan nomor WhatsApp tujuan, lalu minta kode. Bot ClearClip mengirim kode 6 digit ke WhatsApp; masukkan kode itu di halaman ini. Kode berlaku 3 menit dan verifikasi nomor + koneksi berlaku 10 menit untuk maksimal 4 unggahan.",
   },
   {
     title: "Server memproses",
@@ -85,8 +85,9 @@ export default function UploadPage() {
               />
               <p className="mt-5 max-w-[52ch] text-base leading-[1.65] text-sand/80">
                  Pilih video atau gambar dari perangkatmu, masukkan nomor
-                  WhatsApp tujuan, verifikasi nomor lewat pesan WhatsApp, lalu
-                  biarkan server ClearClip memproses dan mengirim hasilnya.
+                  WhatsApp tujuan, lalu masukkan kode 6 digit yang dikirim bot
+                  ClearClip ke WhatsApp. Biarkan server memproses dan mengirim
+                  hasilnya.
                   Video yang lebih dari 90 detik dipecah menjadi dua bagian
                   setelah kamu setuju.
               </p>

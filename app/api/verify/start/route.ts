@@ -35,7 +35,7 @@ export async function POST(request: Request): Promise<Response> {
           "x-clearclip-client-ip": requestIp(request),
         },
         body: JSON.stringify({ phone }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(15000),
       });
     } catch (error) {
       if (error instanceof BotUnavailableError) {

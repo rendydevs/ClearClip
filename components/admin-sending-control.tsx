@@ -170,9 +170,9 @@ export function AdminSendingControl({ token }: { token: string }) {
         <>
           <p className="mt-5 max-w-[72ch] text-sm leading-relaxed text-ink-soft">
             Menjeda antrean pengiriman hasil upload dan video dari WhatsApp.
-            Bot tetap membalas verifikasi nomor dan perintah STOP/MULAI. Upload
-            baru ditolak selama jeda; job yang sudah selesai diproses tetap
-            menunggu sampai dilanjutkan.
+            Bot tetap mengirim kode verifikasi dan membalas perintah STOP/MULAI.
+            Upload baru ditolak selama jeda; job yang sudah selesai diproses
+            tetap menunggu sampai dilanjutkan.
           </p>
           {state.forcedByEnv && (
             <p className="mt-3 rounded-btn border border-orange/40 bg-orange/5 px-4 py-3 text-sm leading-relaxed text-orange">

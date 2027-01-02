@@ -6,6 +6,7 @@ import { normalizeJid } from "../lib/whatsapp";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+export const MAX_VERIFICATION_ATTEMPTS = 5;
 
 export type VerificationStatus =
   | "pending"
@@ -22,32 +23,60 @@ export interface VerificationSession {
 export interface VerificationLookup {
   status: VerificationStatus;
   expiresAt: number | null;
+  remainingUploads?: number;
 }
 
-export interface QuotaLimits {
-  cooldownMs: number;
-  phonePerDay: number;
-  ipPerDay: number;
-  globalPerDay: number;
-}
+export type VerifyCodeResult =
+  | {
+      verified: true;
+      expiresAt: number;
+      remainingUploads: number;
+    }
+  | {
+      verified: false;
+      reason:
+        | "invalid_code"
+        | "expired"
+        | "invalid_session"
+        | "ip_mismatch"
+        | "locked"
+        | "conflict";
+      expiresAt?: number;
+      attemptsRemaining?: number;
+    };
 
-export type QuotaReason =
-  | "cooldown"
-  | "phone_limit"
-  | "ip_limit"
+export type VerifiedUploadReason =
+  | "invalid_session"
+  | "not_verified"
+  | "ip_mismatch"
+  | "expired"
+  | "upload_limit"
   | "global_limit";
 
-export interface QuotaDecision {
+export interface VerifiedUploadDecision {
   allowed: boolean;
-  reason?: QuotaReason;
+  reason?: VerifiedUploadReason;
+  expiresAt?: number;
+  remainingUploads?: number;
+  retryAfterSeconds?: number;
+}
+
+export interface RateLimitDecision {
+  allowed: boolean;
   retryAfterSeconds?: number;
 }
 
 interface VerificationRow {
   token_hash: string;
+  phone: string;
+  code_hash: string;
+  request_ip_hash: string | null;
+  verified_ip_hash: string | null;
   verified_at: number | null;
   code_expires_at: number;
   consent_expires_at: number | null;
+  upload_count: number;
+  failed_attempts: number;
 }
 
 interface CountRow {
@@ -107,7 +136,11 @@ export class RecipientStore {
         created_at INTEGER NOT NULL,
         code_expires_at INTEGER NOT NULL,
         verified_at INTEGER,
-        consent_expires_at INTEGER
+        consent_expires_at INTEGER,
+        request_ip_hash TEXT,
+        verified_ip_hash TEXT,
+        upload_count INTEGER NOT NULL DEFAULT 0,
+        failed_attempts INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_verification_phone
         ON verification_sessions(phone);
@@ -136,6 +169,35 @@ export class RecipientStore {
         updated_at INTEGER NOT NULL
       );
     `);
+    this.ensureColumn("verification_sessions", "request_ip_hash", "TEXT");
+    this.ensureColumn("verification_sessions", "verified_ip_hash", "TEXT");
+    this.ensureColumn(
+      "verification_sessions",
+      "upload_count",
+      "INTEGER NOT NULL DEFAULT 0",
+    );
+    this.ensureColumn(
+      "verification_sessions",
+      "failed_attempts",
+      "INTEGER NOT NULL DEFAULT 0",
+    );
+    // Sessions created by the old inbound-code flow are not bound to an IP and
+    // must not survive the switch to the OTP flow.
+    this.db.exec(
+      "DELETE FROM verification_sessions WHERE request_ip_hash IS NULL",
+    );
+  }
+
+  private ensureColumn(
+    table: "verification_sessions",
+    column: string,
+    definition: string,
+  ): void {
+    const columns = this.db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all() as Array<{ name?: string }>;
+    if (columns.some((entry) => entry.name === column)) return;
+    this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 
   private cleanup(now: number): void {
@@ -237,13 +299,16 @@ export class RecipientStore {
 
   createVerification({
     phone,
+    ipHash,
     now,
     codeTtlMs,
   }: {
     phone: string;
+    ipHash: string;
     now: number;
     codeTtlMs: number;
   }): VerificationSession {
+    if (!ipHash) throw new Error("IP hash verifikasi wajib diisi.");
     this.cleanup(now);
     const token = randomBytes(32).toString("base64url");
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -258,10 +323,10 @@ export class RecipientStore {
       this.db
         .prepare(
           `INSERT INTO verification_sessions
-            (token_hash, phone, code_hash, created_at, code_expires_at, verified_at, consent_expires_at)
-           VALUES (?, ?, ?, ?, ?, NULL, NULL)`,
+            (token_hash, phone, code_hash, created_at, code_expires_at, verified_at, consent_expires_at, request_ip_hash, upload_count, failed_attempts)
+           VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, 0, 0)`,
         )
-        .run(sha256(token), phone, sha256(code), now, codeExpiresAt);
+        .run(sha256(token), phone, sha256(code), now, codeExpiresAt, ipHash);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -272,78 +337,220 @@ export class RecipientStore {
 
   verifyCode({
     phone,
+    token,
     code,
+    ipHash,
     now,
     consentTtlMs,
+    uploadLimit,
   }: {
     phone: string;
+    token: string;
     code: string;
+    ipHash: string;
     now: number;
     consentTtlMs: number;
-  }): boolean {
-    if (this.isBlockedPhone(phone)) return false;
+    uploadLimit: number;
+  }): VerifyCodeResult {
+    if (!token || !ipHash || this.isBlockedPhone(phone)) {
+      return { verified: false, reason: "invalid_session" };
+    }
     const codeHash = sha256(code.trim());
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const row = this.db
         .prepare(
-          `SELECT token_hash FROM verification_sessions
-           WHERE phone = ? AND code_hash = ? AND verified_at IS NULL
-             AND code_expires_at > ?
-           ORDER BY created_at DESC LIMIT 1`,
+          `SELECT token_hash, phone, code_hash, request_ip_hash,
+                  verified_ip_hash, verified_at, code_expires_at,
+                  consent_expires_at, upload_count, failed_attempts
+           FROM verification_sessions
+           WHERE token_hash = ? AND phone = ?`,
         )
-        .get(phone, codeHash, now) as { token_hash?: string } | undefined;
-      if (!row?.token_hash) {
+        .get(sha256(token), phone) as VerificationRow | undefined;
+      if (!row) {
         this.db.exec("ROLLBACK");
-        return false;
+        return { verified: false, reason: "invalid_session" };
       }
+      if (!row.request_ip_hash || row.request_ip_hash !== ipHash) {
+        this.db.exec("ROLLBACK");
+        return { verified: false, reason: "ip_mismatch" };
+      }
+
+      if (row.verified_at !== null) {
+        if (row.verified_ip_hash !== ipHash) {
+          this.db.exec("ROLLBACK");
+          return { verified: false, reason: "ip_mismatch" };
+        }
+        const expiresAt = Number(row.consent_expires_at ?? 0);
+        this.db.exec("ROLLBACK");
+        if (expiresAt <= now) {
+          return { verified: false, reason: "expired", expiresAt };
+        }
+        return {
+          verified: true,
+          expiresAt,
+          remainingUploads: Math.max(0, uploadLimit - row.upload_count),
+        };
+      }
+
+      const codeExpiresAt = Number(row.code_expires_at);
+      if (codeExpiresAt <= now) {
+        this.db.exec("ROLLBACK");
+        return {
+          verified: false,
+          reason: "expired",
+          expiresAt: codeExpiresAt,
+        };
+      }
+      if (row.failed_attempts >= MAX_VERIFICATION_ATTEMPTS) {
+        this.db.exec("ROLLBACK");
+        return { verified: false, reason: "locked", attemptsRemaining: 0 };
+      }
+
+      if (row.code_hash !== codeHash) {
+        const attempts = row.failed_attempts + 1;
+        this.db
+          .prepare(
+            `UPDATE verification_sessions
+             SET failed_attempts = ?
+             WHERE token_hash = ? AND verified_at IS NULL`,
+          )
+          .run(attempts, row.token_hash);
+        this.db.exec("COMMIT");
+        const attemptsRemaining = Math.max(
+          0,
+          MAX_VERIFICATION_ATTEMPTS - attempts,
+        );
+        return {
+          verified: false,
+          reason: attemptsRemaining === 0 ? "locked" : "invalid_code",
+          attemptsRemaining,
+        };
+      }
+
+      // Only one live verification window may exist for a phone + IP pair.
+      // Confirming a second pending code must not grant another 4 uploads.
+      const existing = this.db
+        .prepare(
+          `SELECT consent_expires_at FROM verification_sessions
+           WHERE phone = ? AND request_ip_hash = ? AND verified_at IS NOT NULL
+             AND verified_ip_hash = ? AND token_hash != ?
+             AND consent_expires_at > ?
+           ORDER BY consent_expires_at DESC LIMIT 1`,
+        )
+        .get(
+          phone,
+          ipHash,
+          ipHash,
+          row.token_hash,
+          now,
+        ) as { consent_expires_at?: number } | undefined;
+      if (existing?.consent_expires_at) {
+        this.db.exec("ROLLBACK");
+        return {
+          verified: false,
+          reason: "conflict",
+          expiresAt: Number(existing.consent_expires_at),
+        };
+      }
+
+      const expiresAt = now + consentTtlMs;
       this.db
         .prepare(
           `UPDATE verification_sessions
-           SET verified_at = ?, consent_expires_at = ?
+           SET verified_at = ?, verified_ip_hash = ?, consent_expires_at = ?
            WHERE token_hash = ?`,
         )
-        .run(now, now + consentTtlMs, row.token_hash);
-      this.db
-        .prepare(
-          "DELETE FROM verification_sessions WHERE phone = ? AND verified_at IS NULL",
-        )
-        .run(phone);
+        .run(now, ipHash, expiresAt, row.token_hash);
       this.db.exec("COMMIT");
-      return true;
+      return {
+        verified: true,
+        expiresAt,
+        remainingUploads: Math.max(0, uploadLimit - row.upload_count),
+      };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
   }
 
+  activeVerifiedExpiry({
+    phone,
+    ipHash,
+    now,
+  }: {
+    phone: string;
+    ipHash: string;
+    now: number;
+  }): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(consent_expires_at) AS expires_at
+         FROM verification_sessions
+         WHERE phone = ? AND request_ip_hash = ? AND verified_at IS NOT NULL
+           AND verified_ip_hash = ? AND consent_expires_at > ?`,
+      )
+      .get(phone, ipHash, ipHash, now) as
+      | { expires_at?: number | null }
+      | undefined;
+    return row?.expires_at == null ? null : Number(row.expires_at);
+  }
+
+  revokeVerification(token: string): void {
+    this.db
+      .prepare(
+        "DELETE FROM verification_sessions WHERE token_hash = ? AND verified_at IS NULL",
+      )
+      .run(sha256(token));
+  }
+
   verificationStatus({
     phone,
     token,
     now,
+    ipHash,
+    uploadLimit,
   }: {
     phone: string;
     token: string;
     now: number;
+    ipHash: string;
+    uploadLimit: number;
   }): VerificationLookup {
-    if (!token || this.isBlockedPhone(phone)) {
+    if (!token || !ipHash || this.isBlockedPhone(phone)) {
       return { status: "invalid", expiresAt: null };
     }
     const row = this.db
       .prepare(
-        `SELECT token_hash, verified_at, code_expires_at, consent_expires_at
+        `SELECT token_hash, phone, code_hash, request_ip_hash,
+                verified_ip_hash, verified_at, code_expires_at,
+                consent_expires_at, upload_count, failed_attempts
          FROM verification_sessions
          WHERE token_hash = ? AND phone = ?`,
       )
       .get(sha256(token), phone) as VerificationRow | undefined;
     if (!row) return { status: "invalid", expiresAt: null };
+    if (!row.request_ip_hash || row.request_ip_hash !== ipHash) {
+      return { status: "invalid", expiresAt: null };
+    }
 
     if (row.verified_at !== null) {
+      if (row.verified_ip_hash !== ipHash) {
+        return { status: "invalid", expiresAt: null };
+      }
       const expiresAt = Number(row.consent_expires_at ?? 0);
       return {
         status: expiresAt > now ? "verified" : "expired",
         expiresAt: expiresAt || null,
+        ...(expiresAt > now
+          ? {
+              remainingUploads: Math.max(
+                0,
+                uploadLimit - row.upload_count,
+              ),
+            }
+          : {}),
       };
     }
     const expiresAt = Number(row.code_expires_at);
@@ -365,7 +572,7 @@ export class RecipientStore {
     limit: number;
     windowMs: number;
     now: number;
-  }): QuotaDecision {
+  }): RateLimitDecision {
     this.cleanup(now);
     const cutoff = now - windowMs;
 
@@ -407,81 +614,80 @@ export class RecipientStore {
     }
   }
 
-  consumeJobQuota({
+  consumeVerifiedUpload({
     phone,
+    token,
     ipHash,
     jobId,
     now,
-    limits,
+    limit,
+    globalPerDay,
   }: {
     phone: string;
-    ipHash: string | null;
+    token: string;
+    ipHash: string;
     jobId: string;
     now: number;
-    limits: QuotaLimits;
-  }): QuotaDecision {
+    limit: number;
+    globalPerDay: number;
+  }): VerifiedUploadDecision {
+    if (!token || !ipHash || this.isBlockedPhone(phone)) {
+      return { allowed: false, reason: "invalid_session" };
+    }
     this.cleanup(now);
-    const cutoff = now - DAY_MS;
-    const countEvents = (bucket: string, subject: string) =>
-      this.db
-        .prepare(
-          `SELECT COUNT(*) AS count, MIN(created_at) AS oldest, MAX(created_at) AS newest
-           FROM rate_events
-           WHERE bucket = ? AND subject = ? AND created_at > ?`,
-        )
-        .get(bucket, subject, cutoff) as CountRow | undefined;
-
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (limits.cooldownMs > 0) {
-        const row = this.db
-          .prepare(
-            `SELECT COUNT(*) AS count, MIN(created_at) AS oldest, MAX(created_at) AS newest
-             FROM rate_events
-             WHERE bucket = 'job-phone' AND subject = ? AND created_at > ?`,
-          )
-          .get(phone, now - limits.cooldownMs) as CountRow | undefined;
-        const last = row?.newest === null || row?.newest === undefined
-          ? null
-          : Number(row.newest);
-        if (last !== null) {
-          this.db.exec("ROLLBACK");
-          return {
-            allowed: false,
-            reason: "cooldown",
-            retryAfterSeconds: retryAfter(last + limits.cooldownMs, now),
-          };
-        }
+      const row = this.db
+        .prepare(
+          `SELECT token_hash, phone, code_hash, request_ip_hash,
+                  verified_ip_hash, verified_at, code_expires_at,
+                  consent_expires_at, upload_count, failed_attempts
+           FROM verification_sessions
+           WHERE token_hash = ? AND phone = ?`,
+        )
+        .get(sha256(token), phone) as VerificationRow | undefined;
+      if (!row) {
+        this.db.exec("ROLLBACK");
+        return { allowed: false, reason: "invalid_session" };
       }
-
-      const phoneEvents = countEvents("job-phone", phone);
-      if (Number(phoneEvents?.count ?? 0) >= limits.phonePerDay) {
-        const oldest = Number(phoneEvents?.oldest ?? now);
+      if (!row.request_ip_hash || row.request_ip_hash !== ipHash) {
+        this.db.exec("ROLLBACK");
+        return { allowed: false, reason: "ip_mismatch" };
+      }
+      if (row.verified_at === null) {
+        this.db.exec("ROLLBACK");
+        return { allowed: false, reason: "not_verified" };
+      }
+      if (row.verified_ip_hash !== ipHash) {
+        this.db.exec("ROLLBACK");
+        return { allowed: false, reason: "ip_mismatch" };
+      }
+      const expiresAt = Number(row.consent_expires_at ?? 0);
+      if (expiresAt <= now) {
+        this.db.exec("ROLLBACK");
+        return { allowed: false, reason: "expired", expiresAt };
+      }
+      if (row.upload_count >= limit) {
         this.db.exec("ROLLBACK");
         return {
           allowed: false,
-          reason: "phone_limit",
-          retryAfterSeconds: retryAfter(oldest + DAY_MS, now),
+          reason: "upload_limit",
+          expiresAt,
+          remainingUploads: 0,
+          retryAfterSeconds: retryAfter(expiresAt, now),
         };
       }
 
-      if (ipHash) {
-        const ipEvents = countEvents("job-ip", ipHash);
-        if (Number(ipEvents?.count ?? 0) >= limits.ipPerDay) {
-          const oldest = Number(ipEvents?.oldest ?? now);
-          this.db.exec("ROLLBACK");
-          return {
-            allowed: false,
-            reason: "ip_limit",
-            retryAfterSeconds: retryAfter(oldest + DAY_MS, now),
-          };
-        }
-      }
-
-      const globalEvents = countEvents("job-global", "all");
-      if (Number(globalEvents?.count ?? 0) >= limits.globalPerDay) {
-        const oldest = Number(globalEvents?.oldest ?? now);
+      const globalEvents = this.db
+        .prepare(
+          `SELECT COUNT(*) AS count, MIN(created_at) AS oldest
+           FROM rate_events
+           WHERE bucket = 'job-global' AND subject = 'all' AND created_at > ?`,
+        )
+        .get(now - DAY_MS) as CountRow | undefined;
+      if (Number(globalEvents?.count ?? 0) >= globalPerDay) {
         this.db.exec("ROLLBACK");
+        const oldest = Number(globalEvents?.oldest ?? now);
         return {
           allowed: false,
           reason: "global_limit",
@@ -489,15 +695,26 @@ export class RecipientStore {
         };
       }
 
-      const insert = this.db.prepare(
-        `INSERT INTO rate_events (bucket, subject, job_id, created_at)
-         VALUES (?, ?, ?, ?)`,
-      );
-      insert.run("job-phone", phone, jobId, now);
-      if (ipHash) insert.run("job-ip", ipHash, jobId, now);
-      insert.run("job-global", "all", jobId, now);
+      const nextCount = row.upload_count + 1;
+      this.db
+        .prepare(
+          `UPDATE verification_sessions
+           SET upload_count = ?
+           WHERE token_hash = ? AND verified_at IS NOT NULL`,
+        )
+        .run(nextCount, row.token_hash);
+      this.db
+        .prepare(
+          `INSERT INTO rate_events (bucket, subject, job_id, created_at)
+           VALUES ('job-global', 'all', ?, ?)`,
+        )
+        .run(jobId, now);
       this.db.exec("COMMIT");
-      return { allowed: true };
+      return {
+        allowed: true,
+        expiresAt,
+        remainingUploads: Math.max(0, limit - nextCount),
+      };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;

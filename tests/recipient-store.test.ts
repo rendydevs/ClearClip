@@ -7,6 +7,12 @@ import { RecipientStore } from "../wa/recipient-store";
 const PHONE = "628123456789";
 const PHONE_B = "628123456780";
 const PHONE_C = "628123456781";
+const IP_A = "ip-hash-a";
+const IP_B = "ip-hash-b";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CODE_TTL_MS = 3 * 60 * 1000;
+const VERIFIED_TTL_MS = 10 * 60 * 1000;
+const UPLOAD_LIMIT = 4;
 const tempDirs: string[] = [];
 const stores: RecipientStore[] = [];
 
@@ -37,164 +43,384 @@ afterEach(async () => {
   );
 });
 
-describe("RecipientStore verification", () => {
-  it("verifies a number only with the matching, unexpired code", async () => {
+function issue(
+  store: RecipientStore,
+  {
+    phone = PHONE,
+    ipHash = IP_A,
+    now,
+    codeTtlMs = CODE_TTL_MS,
+  }: {
+    phone?: string;
+    ipHash?: string;
+    now: number;
+    codeTtlMs?: number;
+  },
+) {
+  return store.createVerification({
+    phone,
+    ipHash,
+    now,
+    codeTtlMs,
+  });
+}
+
+function confirm(
+  store: RecipientStore,
+  session: { token: string; code: string },
+  {
+    phone = PHONE,
+    ipHash = IP_A,
+    now,
+    consentTtlMs = VERIFIED_TTL_MS,
+    uploadLimit = UPLOAD_LIMIT,
+    code = session.code,
+  }: {
+    phone?: string;
+    ipHash?: string;
+    now: number;
+    consentTtlMs?: number;
+    uploadLimit?: number;
+    code?: string;
+  },
+) {
+  return store.verifyCode({
+    phone,
+    token: session.token,
+    code,
+    ipHash,
+    now,
+    consentTtlMs,
+    uploadLimit,
+  });
+}
+
+describe("RecipientStore OTP verification", () => {
+  it("verifies with the matching phone, token, code, and IP", async () => {
     const { store } = await openStore();
     const now = 1_800_000_000_000;
-    const session = store.createVerification({
-      phone: PHONE,
-      now,
-      codeTtlMs: 600_000,
-    });
+    const session = issue(store, { now });
 
     expect(session.code).toMatch(/^\d{6}$/);
     expect(session.token.length).toBeGreaterThan(20);
     expect(
-      store.verificationStatus({ phone: PHONE, token: session.token, now }),
-    ).toEqual({ status: "pending", expiresAt: session.codeExpiresAt });
-    expect(
-      store.verifyCode({
+      store.verificationStatus({
         phone: PHONE,
-        code: "000000" === session.code ? "111111" : "000000",
+        token: session.token,
         now,
-        consentTtlMs: 1_800_000,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
       }),
-    ).toBe(false);
+    ).toEqual({ status: "pending", expiresAt: now + CODE_TTL_MS });
     expect(
-      store.verifyCode({
+      store.verificationStatus({
         phone: PHONE,
-        code: session.code,
-        now: now + 1_000,
-        consentTtlMs: 1_800_000,
+        token: session.token,
+        now,
+        ipHash: IP_B,
+        uploadLimit: UPLOAD_LIMIT,
       }),
-    ).toBe(true);
+    ).toEqual({ status: "invalid", expiresAt: null });
+
+    const wrongCode = session.code === "000000" ? "111111" : "000000";
+    expect(
+      confirm(store, session, { now, code: wrongCode }),
+    ).toMatchObject({
+      verified: false,
+      reason: "invalid_code",
+      attemptsRemaining: 4,
+    });
+    expect(
+      confirm(store, session, { now, ipHash: IP_B }),
+    ).toEqual({ verified: false, reason: "ip_mismatch" });
+
+    const result = confirm(store, session, { now: now + 1_000 });
+    expect(result).toEqual({
+      verified: true,
+      expiresAt: now + 1_000 + VERIFIED_TTL_MS,
+      remainingUploads: UPLOAD_LIMIT,
+    });
     expect(
       store.verificationStatus({
         phone: PHONE,
         token: session.token,
         now: now + 2_000,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
       }),
-    ).toEqual({ status: "verified", expiresAt: now + 1_801_000 });
-    // The code is single-use; the already verified session stays valid.
-    expect(
-      store.verifyCode({
-        phone: PHONE,
-        code: session.code,
-        now: now + 3_000,
-        consentTtlMs: 1_800_000,
-      }),
-    ).toBe(false);
+    ).toEqual({
+      status: "verified",
+      expiresAt: now + 1_000 + VERIFIED_TTL_MS,
+      remainingUploads: UPLOAD_LIMIT,
+    });
+    // Re-submitting the same verified session is idempotent for this browser.
+    expect(confirm(store, session, { now: now + 3_000 })).toEqual({
+      verified: true,
+      expiresAt: now + 1_000 + VERIFIED_TTL_MS,
+      remainingUploads: UPLOAD_LIMIT,
+    });
     expect(
       store.verificationStatus({
         phone: PHONE,
         token: session.token,
         now: now + 4_000,
+        ipHash: IP_B,
+        uploadLimit: UPLOAD_LIMIT,
       }).status,
-    ).toBe("verified");
+    ).toBe("invalid");
   });
 
-  it("does not let a new code request invalidate another pending code", async () => {
+  it("limits wrong codes to five attempts and locks the session", async () => {
     const { store } = await openStore();
     const now = 1_800_000_000_000;
-    const first = store.createVerification({
-      phone: PHONE,
-      now,
-      codeTtlMs: 600_000,
+    const session = issue(store, { now });
+    const wrongCode = session.code === "000000" ? "111111" : "000000";
+
+    for (const attemptsRemaining of [4, 3, 2, 1]) {
+      expect(
+        confirm(store, session, { now, code: wrongCode }),
+      ).toMatchObject({
+        verified: false,
+        reason: "invalid_code",
+        attemptsRemaining,
+      });
+    }
+    expect(confirm(store, session, { now, code: wrongCode })).toMatchObject({
+      verified: false,
+      reason: "locked",
+      attemptsRemaining: 0,
     });
-    const second = store.createVerification({
-      phone: PHONE,
-      now: now + 100,
-      codeTtlMs: 600_000,
+    expect(confirm(store, session, { now })).toEqual({
+      verified: false,
+      reason: "locked",
+      attemptsRemaining: 0,
     });
-    expect(
-      store.verifyCode({
-        phone: PHONE,
-        code: first.code,
-        now: now + 200,
-        consentTtlMs: 1_800_000,
-      }),
-    ).toBe(true);
-    expect(
-      store.verificationStatus({
-        phone: PHONE,
-        token: first.token,
-        now: now + 250,
-      }).status,
-    ).toBe("verified");
-    expect(
-      store.verifyCode({
-        phone: PHONE,
-        code: second.code,
-        now: now + 250,
-        consentTtlMs: 1_800_000,
-      }),
-    ).toBe(false);
-    store.createVerification({
-      phone: PHONE,
-      now: now + 300,
-      codeTtlMs: 600_000,
-    });
-    expect(
-      store.verificationStatus({
-        phone: PHONE,
-        token: first.token,
-        now: now + 400,
-      }).status,
-    ).toBe("verified");
   });
 
-  it("expires unused codes and verified consent", async () => {
+  it("expires a 3-minute code before it is confirmed", async () => {
     const { store } = await openStore();
     const now = 1_800_000_000_000;
-    const pending = store.createVerification({
-      phone: PHONE,
-      now,
-      codeTtlMs: 100,
-    });
+    const session = issue(store, { now });
+
     expect(
       store.verificationStatus({
         phone: PHONE,
-        token: pending.token,
-        now: now + 101,
-      }),
-    ).toEqual({ status: "expired", expiresAt: now + 100 });
-
-    const session = store.createVerification({
-      phone: PHONE_B,
-      now: now + 1_000,
-      codeTtlMs: 1_000,
-    });
-    expect(
-      store.verifyCode({
-        phone: PHONE_B,
-        code: session.code,
-        now: now + 1_100,
-        consentTtlMs: 200,
-      }),
-    ).toBe(true);
-    expect(
-      store.verificationStatus({
-        phone: PHONE_B,
         token: session.token,
-        now: now + 1_301,
+        now: now + CODE_TTL_MS - 1,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }).status,
+    ).toBe("pending");
+    expect(
+      store.verificationStatus({
+        phone: PHONE,
+        token: session.token,
+        now: now + CODE_TTL_MS,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
       }),
-    ).toEqual({ status: "expired", expiresAt: now + 1_300 });
+    ).toEqual({ status: "expired", expiresAt: now + CODE_TTL_MS });
+    expect(confirm(store, session, { now: now + CODE_TTL_MS })).toEqual({
+      verified: false,
+      reason: "expired",
+      expiresAt: now + CODE_TTL_MS,
+    });
   });
 
-  it("blocks a recipient, removes sessions, and supports explicit resume", async () => {
+  it("keeps pending codes independent but allows only one verified window", async () => {
     const { store } = await openStore();
     const now = 1_800_000_000_000;
-    const session = store.createVerification({
-      phone: PHONE,
-      now,
-      codeTtlMs: 600_000,
+    const first = issue(store, { now });
+    const second = issue(store, { now: now + 100 });
+
+    expect(confirm(store, first, { now: now + 200 })).toMatchObject({
+      verified: true,
     });
-    store.verifyCode({
-      phone: PHONE,
-      code: session.code,
-      now,
-      consentTtlMs: 1_800_000,
+    expect(
+      confirm(store, second, { now: now + 250 }),
+    ).toMatchObject({
+      verified: false,
+      reason: "conflict",
+      expiresAt: now + 200 + VERIFIED_TTL_MS,
     });
+    expect(
+      store.verificationStatus({
+        phone: PHONE,
+        token: second.token,
+        now: now + 300,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }).status,
+    ).toBe("pending");
+    expect(
+      store.activeVerifiedExpiry({ phone: PHONE, ipHash: IP_A, now: now + 300 }),
+    ).toBe(now + 200 + VERIFIED_TTL_MS);
+
+    // A different IP can start its own flow; the first phone+IP is unaffected.
+    expect(
+      store.activeVerifiedExpiry({ phone: PHONE, ipHash: IP_B, now: now + 300 }),
+    ).toBeNull();
+    const otherIp = issue(store, {
+      phone: PHONE,
+      ipHash: IP_B,
+      now: now + 300,
+    });
+    expect(
+      confirm(store, otherIp, { now: now + 400, ipHash: IP_B }),
+    ).toMatchObject({ verified: true });
+  });
+
+  it("allows four uploads for ten minutes per verified phone and IP", async () => {
+    const { store } = await openStore();
+    const now = 1_800_000_000_000;
+    const session = issue(store, { now });
+    expect(confirm(store, session, { now })).toMatchObject({ verified: true });
+
+    for (const remainingUploads of [3, 2, 1, 0]) {
+      expect(
+        store.consumeVerifiedUpload({
+          phone: PHONE,
+          token: session.token,
+          ipHash: IP_A,
+          jobId: `job-${remainingUploads}`,
+          now,
+          limit: UPLOAD_LIMIT,
+          globalPerDay: 50,
+        }),
+      ).toEqual({
+        allowed: true,
+        expiresAt: now + VERIFIED_TTL_MS,
+        remainingUploads,
+      });
+    }
+    expect(
+      store.consumeVerifiedUpload({
+        phone: PHONE,
+        token: session.token,
+        ipHash: IP_A,
+        jobId: "job-over-limit",
+        now,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 50,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      reason: "upload_limit",
+      remainingUploads: 0,
+      expiresAt: now + VERIFIED_TTL_MS,
+    });
+    expect(
+      store.consumeVerifiedUpload({
+        phone: PHONE,
+        token: session.token,
+        ipHash: IP_B,
+        jobId: "job-wrong-ip",
+        now,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 50,
+      }),
+    ).toEqual({ allowed: false, reason: "ip_mismatch" });
+    expect(
+      store.consumeVerifiedUpload({
+        phone: PHONE,
+        token: session.token,
+        ipHash: IP_A,
+        jobId: "job-expired",
+        now: now + VERIFIED_TTL_MS,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 50,
+      }),
+    ).toEqual({
+      allowed: false,
+      reason: "expired",
+      expiresAt: now + VERIFIED_TTL_MS,
+    });
+    expect(
+      store.activeVerifiedExpiry({ phone: PHONE, ipHash: IP_A, now: now + VERIFIED_TTL_MS }),
+    ).toBeNull();
+
+    const fresh = issue(store, { now: now + VERIFIED_TTL_MS });
+    expect(
+      confirm(store, fresh, { now: now + VERIFIED_TTL_MS + 1 }),
+    ).toMatchObject({ verified: true, remainingUploads: UPLOAD_LIMIT });
+    expect(
+      store.consumeVerifiedUpload({
+        phone: PHONE,
+        token: fresh.token,
+        ipHash: IP_A,
+        jobId: "job-fresh",
+        now: now + VERIFIED_TTL_MS + 2,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 50,
+      }),
+    ).toMatchObject({ allowed: true, remainingUploads: UPLOAD_LIMIT - 1 });
+  });
+
+  it("keeps a global daily ceiling across verified phone and IP pairs", async () => {
+    const { store } = await openStore();
+    const base = 1_800_000_000_000;
+    const verifiedTtl = 2 * DAY_MS;
+    const sessions = [] as Array<{ token: string; code: string; phone: string; ipHash: string }>;
+    for (const [index, phone] of [PHONE, PHONE_B, PHONE_C].entries()) {
+      const ipHash = `ip-${index}`;
+      const session = issue(store, { phone, ipHash, now: base });
+      expect(
+        confirm(store, session, {
+          phone,
+          ipHash,
+          now: base + 1,
+          consentTtlMs: verifiedTtl,
+        }),
+      ).toMatchObject({ verified: true });
+      sessions.push({ ...session, phone, ipHash });
+    }
+    for (const session of sessions.slice(0, 2)) {
+      expect(
+        store.consumeVerifiedUpload({
+          phone: session.phone,
+          token: session.token,
+          ipHash: session.ipHash,
+          jobId: `job-${session.phone}`,
+          now: base + 2,
+          limit: UPLOAD_LIMIT,
+          globalPerDay: 2,
+        }),
+      ).toMatchObject({ allowed: true });
+    }
+    const last = sessions[2];
+    expect(
+      store.consumeVerifiedUpload({
+        phone: last.phone,
+        token: last.token,
+        ipHash: last.ipHash,
+        jobId: "job-global-limit",
+        now: base + 3,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 2,
+      }),
+    ).toMatchObject({
+      allowed: false,
+      reason: "global_limit",
+      retryAfterSeconds: DAY_MS / 1000,
+    });
+    expect(
+      store.consumeVerifiedUpload({
+        phone: last.phone,
+        token: last.token,
+        ipHash: last.ipHash,
+        jobId: "job-next-day",
+        now: base + DAY_MS + 5,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 2,
+      }),
+    ).toMatchObject({ allowed: true, remainingUploads: UPLOAD_LIMIT - 1 });
+  });
+
+  it("deletes sessions when a recipient blocks the bot and after resume needs a new code", async () => {
+    const { store } = await openStore();
+    const now = 1_800_000_000_000;
+    const session = issue(store, { now });
+    expect(confirm(store, session, { now })).toMatchObject({ verified: true });
 
     store.blockRecipient({
       phone: PHONE,
@@ -208,16 +434,21 @@ describe("RecipientStore verification", () => {
         phone: PHONE,
         token: session.token,
         now: now + 1,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
       }).status,
     ).toBe("invalid");
     expect(
-      store.verifyCode({
+      store.consumeVerifiedUpload({
         phone: PHONE,
-        code: session.code,
+        token: session.token,
+        ipHash: IP_A,
+        jobId: "job-blocked",
         now: now + 2,
-        consentTtlMs: 1_800_000,
+        limit: UPLOAD_LIMIT,
+        globalPerDay: 50,
       }),
-    ).toBe(false);
+    ).toEqual({ allowed: false, reason: "invalid_session" });
 
     store.unblockRecipient({
       phone: PHONE,
@@ -230,37 +461,21 @@ describe("RecipientStore verification", () => {
         phone: PHONE,
         token: session.token,
         now: now + 3,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
       }).status,
     ).toBe("invalid");
-    const fresh = store.createVerification({
-      phone: PHONE,
-      now: now + 4,
-      codeTtlMs: 600_000,
+    const fresh = issue(store, { now: now + 4 });
+    expect(confirm(store, fresh, { now: now + 5 })).toMatchObject({
+      verified: true,
     });
-    expect(
-      store.verifyCode({
-        phone: PHONE,
-        code: fresh.code,
-        now: now + 5,
-        consentTtlMs: 1_800_000,
-      }),
-    ).toBe(true);
   });
 
   it("persists verified sessions and the sending pause setting", async () => {
     const { store, dbPath } = await openStore();
     const now = 1_800_000_000_000;
-    const session = store.createVerification({
-      phone: PHONE,
-      now,
-      codeTtlMs: 600_000,
-    });
-    store.verifyCode({
-      phone: PHONE,
-      code: session.code,
-      now,
-      consentTtlMs: 1_800_000,
-    });
+    const session = issue(store, { now });
+    expect(confirm(store, session, { now })).toMatchObject({ verified: true });
     store.setSendingPaused(true, now);
     store.close();
 
@@ -270,13 +485,43 @@ describe("RecipientStore verification", () => {
         phone: PHONE,
         token: session.token,
         now: now + 1,
-      }).status,
-    ).toBe("verified");
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }),
+    ).toMatchObject({ status: "verified", remainingUploads: UPLOAD_LIMIT });
     expect(reopened.store.isSendingPaused(false)).toBe(true);
     expect(reopened.store.isSendingPaused(true)).toBe(true);
     reopened.store.setSendingPaused(false, now + 2);
     expect(reopened.store.isSendingPaused(false)).toBe(false);
     expect(reopened.store.isSendingPaused(true)).toBe(true);
+  });
+
+  it("ignores legacy sessions that were not bound to an IP", async () => {
+    const { store, dbPath } = await openStore();
+    const now = 1_800_000_000_000;
+    const session = issue(store, { now });
+    store.close();
+
+    // Simulate a row created by the previous inbound-code schema.
+    const { DatabaseSync } = await import("node:sqlite");
+    const legacyDb = new DatabaseSync(dbPath);
+    legacyDb
+      .prepare(
+        "UPDATE verification_sessions SET request_ip_hash = NULL, verified_ip_hash = NULL WHERE phone = ?",
+      )
+      .run(PHONE);
+    legacyDb.close();
+
+    const reopened = await openStore(dbPath);
+    expect(
+      reopened.store.verificationStatus({
+        phone: PHONE,
+        token: session.token,
+        now,
+        ipHash: IP_A,
+        uploadLimit: UPLOAD_LIMIT,
+      }).status,
+    ).toBe("invalid");
   });
 });
 
@@ -284,8 +529,8 @@ describe("RecipientStore rate limits", () => {
   it("enforces a sliding-window rate limit", async () => {
     const { store } = await openStore();
     const args = {
-      bucket: "verify-ip",
-      subject: "ip-hash",
+      bucket: "verify-phone",
+      subject: PHONE,
       limit: 2,
       windowMs: 60_000,
       now: 1_800_000_000_000,
@@ -297,84 +542,6 @@ describe("RecipientStore rate limits", () => {
     expect(blocked.retryAfterSeconds).toBe(60);
     expect(
       store.consumeRateLimit({ ...args, now: args.now + 60_000 }).allowed,
-    ).toBe(true);
-  });
-
-  it("enforces the upload cooldown for a number", async () => {
-    const { store } = await openStore();
-    const base = 1_800_000_000_000;
-    const cooldown = store.consumeJobQuota({
-      phone: PHONE,
-      ipHash: "ip-1",
-      jobId: "job-1",
-      now: base,
-      limits: {
-        cooldownMs: 60_000,
-        phonePerDay: 5,
-        ipPerDay: 5,
-        globalPerDay: 5,
-      },
-    });
-    expect(cooldown.allowed).toBe(true);
-    const tooSoon = store.consumeJobQuota({
-      phone: PHONE,
-      ipHash: "ip-1",
-      jobId: "job-2",
-      now: base + 59_999,
-      limits: {
-        cooldownMs: 60_000,
-        phonePerDay: 5,
-        ipPerDay: 5,
-        globalPerDay: 5,
-      },
-    });
-    expect(tooSoon).toMatchObject({
-      allowed: false,
-      reason: "cooldown",
-      retryAfterSeconds: 1,
-    });
-  });
-
-  it("stops at the per-number, per-IP, and global daily caps", async () => {
-    const { store } = await openStore();
-    const base = 1_800_000_000_000;
-    const limits = {
-      cooldownMs: 0,
-      phonePerDay: 2,
-      ipPerDay: 2,
-      globalPerDay: 3,
-    };
-    const consume = (
-      phone: string,
-      ipHash: string,
-      jobId: string,
-      now = base,
-    ) =>
-      store.consumeJobQuota({
-        phone,
-        ipHash,
-        jobId,
-        now,
-        limits,
-      });
-
-    expect(consume(PHONE, "ip-1", "1").allowed).toBe(true);
-    expect(consume(PHONE, "ip-1", "2").allowed).toBe(true);
-    expect(consume(PHONE, "ip-1", "3")).toMatchObject({
-      allowed: false,
-      reason: "phone_limit",
-    });
-    expect(consume(PHONE_B, "ip-1", "4")).toMatchObject({
-      allowed: false,
-      reason: "ip_limit",
-    });
-    expect(consume(PHONE_B, "ip-2", "5").allowed).toBe(true);
-    expect(consume(PHONE_C, "ip-2", "6")).toMatchObject({
-      allowed: false,
-      reason: "global_limit",
-    });
-    expect(
-      consume(PHONE_C, "ip-3", "7", base + 24 * 60 * 60 * 1000).allowed,
     ).toBe(true);
   });
 });

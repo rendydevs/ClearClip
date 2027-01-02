@@ -21,6 +21,12 @@ export interface PanelDeps {
   recipientStore: RecipientStore;
   restartConnection: () => Promise<void>;
   resetConnection: () => Promise<void>;
+  pairConnection: (phone: string) => Promise<void>;
+  sendVerificationCode: (
+    phone: string,
+    code: string,
+    ttlMinutes: number,
+  ) => Promise<void>;
 }
 
 export interface PanelHandle {
@@ -237,6 +243,7 @@ function renderPage(panelUrl: string): string {
       var labels = {
         starting: 'Menyiapkan…',
         waiting_qr: 'Menunggu QR',
+        waiting_pairing: 'Menunggu kode pairing',
         connecting: 'Menghubungkan…',
         open: 'Terhubung',
         reconnecting: 'Menyambung ulang…',
@@ -313,7 +320,7 @@ function renderPage(panelUrl: string): string {
         var box = document.getElementById('qr-box');
         var img = document.getElementById('qr-img');
         var placeholder = document.getElementById('qr-placeholder');
-        if (s.status === 'waiting_qr' && s.qrUpdatedAt) {
+        if ((s.status === 'waiting_qr' || s.status === 'waiting_pairing') && s.qrUpdatedAt) {
           box.classList.remove('hidden');
           placeholder.classList.add('hidden');
           img.classList.remove('hidden');
@@ -429,6 +436,7 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
         url,
         getState: deps.getState,
         recipientStore: deps.recipientStore,
+        sendVerificationCode: deps.sendVerificationCode,
       });
       if (handled) return;
     }
@@ -442,6 +450,7 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
           getState: deps.getState,
           restartConnection: deps.restartConnection,
           resetConnection: deps.resetConnection,
+          pairConnection: deps.pairConnection,
         },
       });
       if (handled) return;

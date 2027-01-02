@@ -5,6 +5,7 @@ import {
   jsonError,
   relayJson,
 } from "@/lib/bot-api";
+import { requestIp } from "@/lib/upload-limits";
 import { normalizeWhatsAppPhone } from "@/lib/whatsapp";
 
 export const runtime = "nodejs";
@@ -33,7 +34,10 @@ export async function POST(request: Request): Promise<Response> {
         "/api/recipient/verifications/status",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-clearclip-client-ip": requestIp(request),
+          },
           body: JSON.stringify({ phone, verificationToken }),
           signal: AbortSignal.timeout(8000),
         },

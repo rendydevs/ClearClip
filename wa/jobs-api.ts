@@ -17,7 +17,7 @@ import { UserFacingError, errorMessage } from "./errors";
 import type { JobRecord, JobStore } from "./job-store";
 import { probeVideo } from "./processor";
 import { probeImage } from "./image-processor";
-import type { QuotaDecision, RecipientStore } from "./recipient-store";
+import type { RecipientStore, VerifiedUploadDecision } from "./recipient-store";
 import { verifyUploadTicket } from "../lib/upload-ticket";
 
 class HttpError extends Error {
@@ -25,6 +25,7 @@ class HttpError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "HttpError";
@@ -123,19 +124,21 @@ function jobDirectory(id: string): string {
   return path.join(config.storageDir, "jobs", id);
 }
 
-function quotaMessage(decision: QuotaDecision): string {
+function quotaMessage(decision: VerifiedUploadDecision): string {
   const wait = formatWait(decision.retryAfterSeconds ?? 60);
   switch (decision.reason) {
-    case "cooldown":
-      return `Nomor ini baru saja mengunggah. Tunggu ${wait} sebelum mengunggah lagi.`;
-    case "phone_limit":
-      return `Batas unggahan harian untuk nomor ini sudah tercapai. Coba lagi dalam ${wait}.`;
-    case "ip_limit":
-      return `Batas unggahan harian dari koneksi ini sudah tercapai. Coba lagi dalam ${wait}.`;
+    case "upload_limit":
+      return `Batas ${config.uploadLimitPerVerification} unggahan untuk verifikasi ini sudah tercapai. Tunggu ${wait} sampai masa verifikasi berakhir, lalu minta kode baru.`;
     case "global_limit":
       return `Server sedang mencapai batas unggahan harian. Coba lagi dalam ${wait}.`;
+    case "expired":
+      return "Masa verifikasi nomor dan koneksi sudah habis. Minta kode verifikasi baru.";
+    case "not_verified":
+      return "Kode verifikasi belum dikonfirmasi di halaman unggah.";
+    case "ip_mismatch":
+      return "Verifikasi terikat ke koneksi lain. Minta kode baru dari koneksi ini.";
     default:
-      return "Batas unggahan sementara tercapai. Coba lagi nanti.";
+      return "Verifikasi nomor tidak valid. Minta kode verifikasi baru.";
   }
 }
 
@@ -143,15 +146,17 @@ function assertRecipientVerified({
   recipientStore,
   phone,
   verificationToken,
+  ipHash,
 }: {
   recipientStore: RecipientStore;
   phone: string;
   verificationToken: string;
+  ipHash: string;
 }): void {
   if (!verificationToken || verificationToken.length > 512) {
     throw new HttpError(
       403,
-      "Verifikasi nomor WhatsApp diperlukan. Minta kode verifikasi lalu kirim dari nomor tujuan ke bot ClearClip.",
+      "Verifikasi nomor WhatsApp diperlukan. Minta kode di halaman unggah, lalu masukkan kode yang dikirim bot ke WhatsApp Anda.",
       "RECIPIENT_VERIFICATION_REQUIRED",
     );
   }
@@ -166,20 +171,22 @@ function assertRecipientVerified({
     phone,
     token: verificationToken,
     now: Date.now(),
+    ipHash,
+    uploadLimit: config.uploadLimitPerVerification,
   });
   if (result.status === "verified") return;
   if (result.status === "pending") {
     throw new HttpError(
       403,
-      "Verifikasi nomor belum selesai. Kirim kode verifikasi dari WhatsApp nomor tujuan ke bot ClearClip.",
+      "Kode verifikasi belum dikonfirmasi di halaman unggah.",
       "RECIPIENT_VERIFICATION_REQUIRED",
     );
   }
   throw new HttpError(
     403,
     result.status === "expired"
-      ? "Verifikasi nomor sudah kedaluwarsa. Minta kode baru lalu kirim ulang dari WhatsApp nomor tujuan."
-      : "Verifikasi nomor tidak valid. Minta kode baru lalu kirim dari WhatsApp nomor tujuan.",
+      ? "Masa verifikasi nomor dan koneksi (10 menit) sudah habis. Minta kode verifikasi baru."
+      : "Verifikasi tidak valid untuk nomor dan koneksi ini. Minta kode verifikasi baru.",
     "RECIPIENT_VERIFICATION_REQUIRED",
   );
 }
@@ -262,12 +269,25 @@ async function handleUpload({
       "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
     );
   }
+  const clientIp = direct
+    ? directClientIp(request)
+    : internalClientIp(request);
+  const ipHash = hashClientIp(clientIp);
+  if (!ipHash) {
+    throw new HttpError(
+      400,
+      "Alamat koneksi tidak dapat dikenali untuk verifikasi. Muat ulang halaman lalu coba lagi.",
+      "CLIENT_IP_REQUIRED",
+    );
+  }
   const verificationTokenRaw = form.get("verificationToken");
+  const verificationToken =
+    typeof verificationTokenRaw === "string" ? verificationTokenRaw : "";
   assertRecipientVerified({
     recipientStore,
     phone,
-    verificationToken:
-      typeof verificationTokenRaw === "string" ? verificationTokenRaw : "",
+    verificationToken,
+    ipHash,
   });
 
   if (direct) {
@@ -380,24 +400,36 @@ async function handleUpload({
         "SENDING_PAUSED",
       );
     }
-    const quota = recipientStore.consumeJobQuota({
+    const quota = recipientStore.consumeVerifiedUpload({
       phone,
-      ipHash: hashClientIp(
-        direct
-          ? directClientIp(request)
-          : internalClientIp(request),
-      ),
+      token: verificationToken,
+      ipHash,
       jobId,
       now: Date.now(),
-      limits: {
-        cooldownMs: config.uploadCooldownSeconds * 1000,
-        phonePerDay: config.uploadLimitPerDayPhone,
-        ipPerDay: config.uploadLimitPerDayIp,
-        globalPerDay: config.uploadLimitPerDayGlobal,
-      },
+      limit: config.uploadLimitPerVerification,
+      globalPerDay: config.uploadLimitPerDayGlobal,
     });
     if (!quota.allowed) {
-      throw new HttpError(429, quotaMessage(quota), "UPLOAD_QUOTA_EXCEEDED");
+      const rejectedByGlobal = quota.reason === "global_limit";
+      const rejectedByLimit = quota.reason === "upload_limit";
+      throw new HttpError(
+        rejectedByGlobal || rejectedByLimit ? 429 : 403,
+        quotaMessage(quota),
+        rejectedByGlobal
+          ? "UPLOAD_QUOTA_EXCEEDED"
+          : rejectedByLimit
+            ? "VERIFICATION_UPLOAD_LIMIT"
+            : "RECIPIENT_VERIFICATION_REQUIRED",
+        {
+          ...(quota.expiresAt ? { expiresAt: quota.expiresAt } : {}),
+          ...(quota.remainingUploads !== undefined
+            ? { remainingUploads: quota.remainingUploads }
+            : {}),
+          ...(quota.retryAfterSeconds !== undefined
+            ? { retryAfterSeconds: quota.retryAfterSeconds }
+            : {}),
+        },
+      );
     }
 
     store.createReceivingJob({
@@ -423,7 +455,17 @@ async function handleUpload({
     console.log(
       `[web] upload ${jobId}: ${mediaKind}, ${mediaInfo}, ${(buffer.length / 1e6).toFixed(1)} MB${parts > 1 ? `, ${parts} bagian` : ""}`,
     );
-    sendJson(response, 202, { jobId, status: "queued", mediaType: mediaKind, parts });
+    sendJson(response, 202, {
+      jobId,
+      status: "queued",
+      mediaType: mediaKind,
+      parts,
+      verification: {
+        expiresAt: quota.expiresAt,
+        remainingUploads: quota.remainingUploads,
+        limit: config.uploadLimitPerVerification,
+      },
+    });
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
@@ -495,6 +537,7 @@ export async function handleJobsApi({
       sendJson(response, error.status, {
         error: error.message,
         ...(error.code ? { code: error.code } : {}),
+        ...(error.details ?? {}),
       });
     } else if (error instanceof UserFacingError) {
       sendJson(response, 400, { error: error.message });

@@ -24,14 +24,24 @@ import {
   isAllowedSender,
   isDirectChatJid,
   isVideoLike,
+  normalizeWhatsAppPhone,
   parseRecipientCommand,
   phoneCandidatesFromJids,
+  phoneToJid,
   senderNumber,
 } from "../lib/whatsapp";
+import {
+  applyWhatsAppBranding,
+  type BrandingResult,
+} from "./branding";
 import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
 import { JobStore, type JobRecord } from "./job-store";
 import { finalizeJobMedia, sweepMediaRetention } from "./media-retention";
+import {
+  PAIRING_READY_TIMEOUT_MS,
+  PairingRequestGate,
+} from "./pairing";
 import { startPanel, type PanelHandle } from "./panel";
 import { checkFfmpeg, probeVideo, processVideo } from "./processor";
 import { processImage } from "./image-processor";
@@ -64,10 +74,6 @@ const STOP_TEXT =
   "Nomor Anda sudah dihentikan dari ClearClip. Balas MULAI jika ingin mengaktifkan kembali.";
 const RESUME_TEXT =
   "ClearClip diaktifkan kembali untuk nomor ini. Silakan verifikasi nomor lagi di halaman unggah.";
-const VERIFY_OK_TEXT =
-  "Nomor berhasil diverifikasi. Silakan kembali ke halaman unggah ClearClip untuk melanjutkan.";
-const VERIFY_FAILED_TEXT =
-  "Kode verifikasi tidak valid atau sudah kedaluwarsa.";
 const SENDING_PAUSED_TEXT =
   "Pengiriman hasil sedang dijeda sementara. Coba lagi nanti.";
 
@@ -80,6 +86,14 @@ const state: BotState = {
   connectedAt: null,
   lastError: null,
   lastMessageAt: null,
+  pairing: null,
+  branding: {
+    status: "idle",
+    profilePicture: false,
+    bio: false,
+    appliedAt: null,
+    error: null,
+  },
 };
 
 let socket: WASocket | null = null;
@@ -93,6 +107,17 @@ let retentionTimer: NodeJS.Timeout | null = null;
 let draining = false;
 let stopping = false;
 let connectionActionRunning = false;
+let brandedNumber: string | null = null;
+let brandingInFlight: string | null = null;
+interface PendingPairing {
+  phone: string;
+  started: boolean;
+  timer: NodeJS.Timeout;
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
+
+let pendingPairing: PendingPairing | null = null;
 
 const helpCooldown = new Map<string, number>();
 
@@ -182,6 +207,22 @@ async function safeSendText(jid: string, text: string): Promise<void> {
   } catch (error) {
     console.error(`[wa] gagal mengirim teks: ${errorMessage(error)}`);
   }
+}
+
+async function sendVerificationCode(
+  phone: string,
+  code: string,
+  ttlMinutes: number,
+): Promise<void> {
+  await sendText(
+    phoneToJid(phone),
+    [
+      `Kode verifikasi ClearClip: *${code}*`,
+      "",
+      `Masukkan kode ini di halaman unggah ClearClip. Kode berlaku ${ttlMinutes} menit.`,
+      "Jangan bagikan kode ini kepada siapa pun.",
+    ].join("\n"),
+  );
 }
 
 async function maybeSendHelp(jid: string): Promise<void> {
@@ -589,27 +630,6 @@ async function handleMessage(
     return;
   }
 
-  if (command?.kind === "verify" && senderPhone) {
-    const verified = recipientStore.verifyCode({
-      phone: senderPhone,
-      code: command.code,
-      now: Date.now(),
-      consentTtlMs: config.recipientConsentTtlMs,
-    });
-    if (verified) {
-      await safeSendText(chatJid, VERIFY_OK_TEXT);
-    } else {
-      // Avoid turning wrong-code attempts into an outbound message flood.
-      const now = Date.now();
-      const last = helpCooldown.get(chatJid) ?? 0;
-      if (now - last >= 20_000) {
-        helpCooldown.set(chatJid, now);
-        await safeSendText(chatJid, VERIFY_FAILED_TEXT);
-      }
-    }
-    return;
-  }
-
   if (command?.kind === "resume") return;
 
   const kind = classifyMessage(normalized);
@@ -688,6 +708,155 @@ function restrictAuthFilePermissions(): void {
   }
 }
 
+function finishPendingPairing(): void {
+  const pending = pendingPairing;
+  if (!pending) return;
+  pendingPairing = null;
+  clearTimeout(pending.timer);
+  pending.resolve();
+}
+
+function failPendingPairing(error: Error): void {
+  const pending = pendingPairing;
+  if (!pending) return;
+  pendingPairing = null;
+  clearTimeout(pending.timer);
+  pending.reject(error);
+}
+
+function rejectPendingPairing(error: Error): void {
+  if (!pendingPairing) return;
+  failPendingPairing(error);
+  setState({ pairing: null, lastError: error.message });
+}
+
+async function ensureWhatsAppBranding(
+  currentSocket: WASocket,
+  number: string | null,
+  currentGeneration: number,
+): Promise<void> {
+  if (!number) return;
+  if (brandedNumber === number || brandingInFlight === number) return;
+  brandingInFlight = number;
+  setState({
+    branding: {
+      status: "pending",
+      profilePicture: false,
+      bio: false,
+      appliedAt: null,
+      error: null,
+    },
+  });
+  try {
+    const image = await readFile(config.whatsappProfileImage);
+    const result: BrandingResult = await applyWhatsAppBranding(
+      currentSocket,
+      image,
+    );
+    if (currentGeneration !== generation) return;
+    if (result.profilePicture && result.bio) {
+      brandedNumber = number;
+      setState({
+        branding: {
+          status: "applied",
+          profilePicture: true,
+          bio: true,
+          appliedAt: new Date().toISOString(),
+          error: null,
+        },
+      });
+      console.log(
+        `[wa] foto profil dan bio ClearClip diterapkan ke ${number}.`,
+      );
+      return;
+    }
+    setState({
+      branding: {
+        status: "failed",
+        profilePicture: result.profilePicture,
+        bio: result.bio,
+        appliedAt: null,
+        error: result.error ?? "WhatsApp menolak perubahan profil.",
+      },
+    });
+    console.warn(
+      `[wa] branding WhatsApp belum lengkap untuk ${number}: ${result.error ?? "tidak diketahui"}`,
+    );
+  } catch (error) {
+    if (currentGeneration !== generation) return;
+    setState({
+      branding: {
+        status: "failed",
+        profilePicture: false,
+        bio: false,
+        appliedAt: null,
+        error: errorMessage(error),
+      },
+    });
+    console.warn(
+      `[wa] gagal menerapkan branding WhatsApp: ${errorMessage(error)}`,
+    );
+  } finally {
+    if (currentGeneration === generation && brandingInFlight === number) {
+      brandingInFlight = null;
+    }
+  }
+}
+
+async function detachCurrentSession(reason: string): Promise<void> {
+  reconnectAttempt = 0;
+  clearReconnectTimer();
+  generation += 1;
+  rejectPendingPairing(new Error(reason));
+  const current = socket;
+  socket = null;
+  if (current) {
+    try {
+      await Promise.race([
+        current.logout(),
+        new Promise<void>((resolve) => setTimeout(resolve, 5000)),
+      ]);
+    } catch (error) {
+      console.warn(
+        `[wa] logout sesi gagal, lanjut hapus sesi lokal: ${errorMessage(error)}`,
+      );
+    }
+  }
+  try {
+    await current?.destroy();
+  } catch {
+    // ignore
+  }
+  if (authClose) {
+    try {
+      authClose();
+    } catch {
+      // ignore
+    }
+    authClose = null;
+  }
+  await removeAuthFiles();
+  brandedNumber = null;
+  brandingInFlight = null;
+  setState({
+    status: "waiting_qr",
+    qr: null,
+    qrUpdatedAt: null,
+    selfName: null,
+    selfNumber: null,
+    connectedAt: null,
+    lastError: reason,
+    pairing: null,
+    branding: {
+      status: "idle",
+      profilePicture: false,
+      bio: false,
+      appliedAt: null,
+      error: null,
+    },
+  });
+}
+
 async function handleConnectionClosed({
   code,
   message,
@@ -704,6 +873,9 @@ async function handleConnectionClosed({
     }
     authClose = null;
   }
+  rejectPendingPairing(
+    new Error("Koneksi WhatsApp ditutup sebelum kode pairing selesai."),
+  );
 
   setState({
     status: "reconnecting",
@@ -711,14 +883,24 @@ async function handleConnectionClosed({
     qrUpdatedAt: null,
     connectedAt: null,
     lastError: message,
+    pairing: null,
   });
 
   if (code === DisconnectReason.loggedOut) {
     console.warn("[wa] sesi keluar; kredensial lokal dihapus, QR baru akan dibuat.");
     await removeAuthFiles();
+    brandedNumber = null;
+    brandingInFlight = null;
     setState({
       status: "waiting_qr",
       lastError: "Sesi keluar. QR baru sedang disiapkan.",
+      branding: {
+        status: "idle",
+        profilePicture: false,
+        bio: false,
+        appliedAt: null,
+        error: null,
+      },
     });
     reconnectAttempt = 0;
     scheduleReconnect(1000);
@@ -828,7 +1010,8 @@ async function startSocket(): Promise<void> {
     if (qr) {
       reconnectAttempt = 0;
       setState({
-        status: "waiting_qr",
+        status:
+          state.pairing || pendingPairing ? "waiting_pairing" : "waiting_qr",
         qr,
         qrUpdatedAt: Date.now(),
         lastError: null,
@@ -836,6 +1019,51 @@ async function startSocket(): Promise<void> {
       console.log(
         `[wa] QR baru tersedia — buka ${panel?.url ?? "panel lokal"} untuk memindai.`,
       );
+      const pending = pendingPairing;
+      if (pending && !pending.started) {
+        const gate = new PairingRequestGate(currentSocket, pending.phone);
+        const request = gate.requestIfQr(Boolean(qr));
+        pending.started = true;
+        if (request) {
+          void request
+            .then((code) => {
+              if (
+                currentGeneration !== generation ||
+                pendingPairing !== pending
+              ) {
+                return;
+              }
+              finishPendingPairing();
+              setState({
+                pairing: {
+                  phone: pending.phone,
+                  code,
+                  createdAt: Date.now(),
+                },
+                status:
+                  state.status === "open" ? "open" : "waiting_pairing",
+                lastError: null,
+              });
+              console.log(
+                `[wa] kode pairing dibuat untuk nomor ${pending.phone}.`,
+              );
+            })
+            .catch((error: unknown) => {
+              if (
+                currentGeneration !== generation ||
+                pendingPairing !== pending
+              ) {
+                return;
+              }
+              const message = `Gagal membuat kode pairing: ${errorMessage(error)}`;
+              failPendingPairing(new Error(message));
+              setState({
+                lastError: message,
+                status: state.qr ? "waiting_qr" : "reconnecting",
+              });
+            });
+        }
+      }
     }
 
     if (connection === "connecting" && !state.qr) {
@@ -844,6 +1072,7 @@ async function startSocket(): Promise<void> {
 
     if (connection === "open") {
       reconnectAttempt = 0;
+      finishPendingPairing();
       const user = currentSocket.user;
       const selfName = user?.name ?? user?.verifiedName ?? null;
       const selfNumber = senderNumber(
@@ -857,9 +1086,15 @@ async function startSocket(): Promise<void> {
         selfNumber,
         connectedAt: new Date().toISOString(),
         lastError: null,
+        pairing: null,
       });
       console.log(
         `[wa] terhubung sebagai ${selfName ?? selfNumber ?? "WhatsApp"}`,
+      );
+      void ensureWhatsAppBranding(
+        currentSocket,
+        selfNumber,
+        currentGeneration,
       );
       kickDrain();
     }
@@ -897,7 +1132,7 @@ async function startSocket(): Promise<void> {
  */
 async function restartConnection(): Promise<void> {
   if (stopping) throw new Error("Bot sedang berhenti.");
-  if (connectionActionRunning) {
+  if (connectionActionRunning || pendingPairing || state.pairing) {
     throw new Error("Aksi koneksi sedang berjalan.");
   }
   connectionActionRunning = true;
@@ -944,48 +1179,71 @@ async function resetConnection(): Promise<void> {
   }
   connectionActionRunning = true;
   try {
-    reconnectAttempt = 0;
-    clearReconnectTimer();
-    generation += 1;
-    const current = socket;
-    socket = null;
-    if (current) {
-      try {
-        await Promise.race([
-          current.logout(),
-          new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-        ]);
-      } catch (error) {
-        console.warn(
-          `[wa] logout sesi gagal, lanjut hapus sesi lokal: ${errorMessage(error)}`,
-        );
-      }
-    }
-    try {
-      await current?.destroy();
-    } catch {
-      // ignore
-    }
-    if (authClose) {
-      try {
-        authClose();
-      } catch {
-        // ignore
-      }
-      authClose = null;
-    }
-    await removeAuthFiles();
-    setState({
-      status: "waiting_qr",
-      qr: null,
-      qrUpdatedAt: null,
-      selfName: null,
-      selfNumber: null,
-      connectedAt: null,
-      lastError: "Sesi diputuskan dari panel admin. QR baru sedang disiapkan.",
-    });
+    await detachCurrentSession(
+      "Sesi diputuskan dari panel admin. QR baru sedang disiapkan.",
+    );
     await startSocket();
     console.log("[wa] sesi WhatsApp diputuskan dari panel admin; QR baru diminta.");
+  } finally {
+    connectionActionRunning = false;
+  }
+}
+
+/**
+ * Replace the linked number using WhatsApp's pairing-code flow. The old
+ * device is logged out, local credentials are removed, and the code is
+ * requested only after the fresh socket emits its first QR event (Baileys
+ * requires that readiness signal).
+ */
+async function pairConnection(phoneRaw: string): Promise<void> {
+  if (stopping) throw new Error("Bot sedang berhenti.");
+  if (connectionActionRunning) {
+    throw new Error("Aksi koneksi sedang berjalan.");
+  }
+  const phone = normalizeWhatsAppPhone(phoneRaw);
+  if (!phone) {
+    throw new UserFacingError(
+      "Nomor WhatsApp tidak valid. Contoh: 08123456789 atau +628123456789.",
+    );
+  }
+  connectionActionRunning = true;
+  try {
+    await detachCurrentSession(
+      "Sesi lama diputuskan. Menyiapkan kode pairing untuk nomor baru.",
+    );
+    const completion = new Promise<void>((resolve, reject) => {
+      const pending: PendingPairing = {
+        phone,
+        started: false,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          if (pendingPairing !== pending) return;
+          failPendingPairing(
+            new Error(
+              "Waktu permintaan kode pairing habis. Coba lagi atau gunakan metode QR.",
+            ),
+          );
+          setState({
+            lastError:
+              "Waktu permintaan kode pairing habis. Coba lagi atau pindai QR.",
+          });
+        }, PAIRING_READY_TIMEOUT_MS),
+      };
+      pendingPairing = pending;
+    });
+    try {
+      await startSocket();
+    } catch (error) {
+      failPendingPairing(
+        error instanceof Error ? error : new Error(errorMessage(error)),
+      );
+      throw error;
+    }
+    await completion;
+    console.log(
+      `[wa] permintaan pairing untuk nomor ${phone} selesai diproses.`,
+    );
   } finally {
     connectionActionRunning = false;
   }
@@ -997,6 +1255,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(`[wa] ${signal} diterima, menutup bot…`);
   generation += 1;
   clearReconnectTimer();
+  rejectPendingPairing(new Error("Bot sedang berhenti."));
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
@@ -1077,6 +1336,8 @@ async function main(): Promise<void> {
     recipientStore,
     restartConnection,
     resetConnection,
+    pairConnection,
+    sendVerificationCode,
   });
   console.log(`[wa] panel lokal: ${panel.url}`);
   console.log(`[wa] hasil disimpan di: ${config.storageDir}`);
