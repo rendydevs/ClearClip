@@ -39,6 +39,7 @@ function LenisScrollSync() {
     // the browser's native hash jump in place, which causes a jump-then-pull-back
     // when combined with smooth scrolling. Here the native jump is prevented and
     // Lenis (with Lenis' CSS scroll-padding-top offset) does the whole trip.
+    // The URL is intentionally left untouched so normal navigation stays clean.
     const onClick = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -69,11 +70,6 @@ function LenisScrollSync() {
       event.preventDefault();
       lenis.resize();
       lenis.scrollTo(target);
-      window.history.pushState(
-        null,
-        "",
-        `${url.pathname}${url.search}${url.hash}`,
-      );
     };
 
     document.addEventListener("click", onClick);
@@ -84,6 +80,44 @@ function LenisScrollSync() {
       document.removeEventListener("click", onClick);
       lenis.off("scroll", onScroll);
       gsap.ticker.remove(tick);
+    };
+  }, [lenis]);
+
+  useEffect(() => {
+    if (!lenis) return;
+    const { hash } = window.location;
+    if (!hash || hash === "#") return;
+    const cleanUrl = `${window.location.pathname}${window.location.search}`;
+    let target: HTMLElement | null = null;
+    try {
+      target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    } catch {
+      window.history.replaceState(null, "", cleanUrl);
+      return;
+    }
+    if (!target) {
+      window.history.replaceState(null, "", cleanUrl);
+      return;
+    }
+
+    let cancelled = false;
+    let timer: number | null = null;
+    const syncTarget = () => {
+      if (cancelled) return;
+      // The site loader pauses Lenis for its first three seconds. Wait until
+      // the scroll is released before aligning the deep-linked section.
+      if (lenis.isStopped) {
+        timer = window.setTimeout(syncTarget, 100);
+        return;
+      }
+      lenis.resize();
+      lenis.scrollTo(target, { immediate: true, force: true });
+      window.history.replaceState(null, "", cleanUrl);
+    };
+    syncTarget();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
     };
   }, [lenis]);
 

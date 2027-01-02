@@ -83,9 +83,22 @@ export function SiteHeader() {
             target.scrollIntoView({ block: "start" });
           }
         }
-        window.history.pushState(null, "", href);
       }, 330);
     };
+
+  const handleBackToTop = () => {
+    setOpen(false);
+    if (pendingScroll.current !== null) {
+      window.clearTimeout(pendingScroll.current);
+      pendingScroll.current = null;
+    }
+    if (lenis) {
+      lenis.resize();
+      lenis.scrollTo(0);
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-cream/10 bg-charcoal text-cream">
@@ -96,14 +109,14 @@ export function SiteHeader() {
         className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left bg-lime"
       />
       <div className="container-wide relative flex h-[72px] items-center justify-between gap-3">
-        <a
-          href="#top"
+        <button
+          type="button"
           aria-label="ClearClip — kembali ke atas"
           className="rounded-btn focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime"
-          onClick={() => setOpen(false)}
+          onClick={handleBackToTop}
         >
           <Logo />
-        </a>
+        </button>
 
         <nav
           aria-label="Navigasi utama"
