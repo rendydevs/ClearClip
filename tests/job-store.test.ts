@@ -183,4 +183,65 @@ describe("JobStore", () => {
     expect(ready?.outputBytes).toBe(3000);
     expect(ready?.durationSeconds).toBe(99.5);
   });
+
+  it("scrubs private media metadata and aggregates usage without exposing jobs", () => {
+    store.createReceivingJob({
+      ...BASE_JOB,
+      id: "job-private",
+      messageId: "web:job-private",
+      source: "web",
+      originalName: "liburan-rahasia.mp4",
+    });
+    store.markQueued(
+      "job-private",
+      "jobs/job-private/input.mp4",
+      "video/mp4",
+      5000,
+      40,
+    );
+    store.markReady(
+      "job-private",
+      "jobs/job-private/enhanced.mp4",
+      9000,
+      40,
+      "jobs/job-private/enhanced.mp4",
+    );
+    store.markCompleted("job-private");
+    store.markMediaCleared("job-private");
+
+    const job = store.getJob("job-private");
+    expect(job?.mediaClearedAt).toBeTruthy();
+    expect(job?.inputPath).toBeNull();
+    expect(job?.outputPath).toBeNull();
+    expect(job?.sendPath).toBeNull();
+    expect(job?.partsJson).toBeNull();
+    expect(job?.originalName).toBeNull();
+    expect(job?.senderName).toBeNull();
+    expect(job?.chatJid).toBe("");
+    expect(job?.senderJid).toBe("");
+    expect(job?.inputBytes).toBe(5000);
+    expect(job?.outputBytes).toBe(9000);
+    expect(job?.durationSeconds).toBe(40);
+
+    const stats = store.getUsageStats();
+    expect(stats.total).toMatchObject({
+      jobs: 1,
+      completed: 1,
+      failed: 0,
+      active: 0,
+      videoJobs: 1,
+      imageJobs: 0,
+      durationSeconds: 40,
+      mediaDeletedJobs: 1,
+      mediaDeletedBytes: 14000,
+    });
+    expect(stats.last24h.jobs).toBe(1);
+    expect(stats.last24h.completed).toBe(1);
+
+    const future = store.getUsageStats(
+      new Date(Date.now() + 48 * 60 * 60 * 1000),
+    );
+    expect(future.last24h.jobs).toBe(0);
+    expect(future.total.jobs).toBe(1);
+  });
 });

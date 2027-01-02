@@ -11,6 +11,7 @@ import {
 } from "@/components/icons";
 import { LightAmbientBackdrop } from "@/components/light-ambient-backdrop";
 import { MotionCard } from "@/components/motion-card";
+import { PrivacyPromise } from "@/components/privacy-promise";
 import { ProfilePanel } from "@/components/profile-panel";
 import { Reveal } from "@/components/reveal";
 import { ScrollShowcase } from "@/components/scroll-showcase";
@@ -463,6 +464,8 @@ export default function HomePage() {
           </div>
         </section>
 
+        <PrivacyPromise />
+
         {/* ───────────────────────── Final CTA ───────────────────────── */}
         <section className="relative overflow-hidden bg-charcoal py-16 text-cream md:py-24 lg:py-28">
           <TechnicalBackground variant="cta" />
@@ -508,7 +511,7 @@ export default function HomePage() {
                 <div className="relative grid gap-8 md:grid-cols-12 md:items-end md:gap-10">
                   <div className="md:col-span-8">
                     <p className="font-mono text-[10px] uppercase leading-none tracking-[0.18em] text-ink/70">
-                      04 / Mulai
+                      05 / Mulai
                     </p>
                     <WordReveal
                       as="h2"

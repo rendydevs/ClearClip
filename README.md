@@ -19,7 +19,8 @@ Saat ini web berjalan di Vercel dan bot WhatsApp berjalan di VPS Ubuntu 24.04 ya
 - Pipeline gambar: HEIC/HEIF (HEVC) di-decode lewat `heic-decode` (libheif WASM) dengan rotasi/cermin sudah diterapkan; semua format lalu di-resize dengan `sharp` ke sisi terpanjang 1080–1920, sharpen ringan, lalu JPEG kualitas 93 atau PNG bila gambar punya transparansi. Output tetap JPG/PNG agar kompatibel dengan WhatsApp. Decode HEIC berjalan di proses bot, bukan di fungsi Vercel.
 - Pengiriman lewat sesi WhatsApp Web/QR: master HD sebagai dokumen, lalu preview di chat yang sama. Video dua bagian dikirim berurutan dengan label “Bagian 1 dari 2”.
 - **Bot produksi di VPS:** service systemd non-root `clearclip-bot` di `/opt/clearclip` (Ubuntu 24.04, Node 22, FFmpeg 6.1) diakses lewat Caddy + Let's Encrypt di `https://bot.clearclip.my.id`. Sesi WhatsApp, job lama, dan konfigurasi anti-spam sudah dipindahkan dari Mac; AI Real-ESRGAN berjalan di CPU dengan PyTorch 2.16. UFW hanya membuka port 22/80/443 dan bot tetap bind ke loopback.
-- Job store SQLite, file tersimpan di `storage/whatsapp/`, bisa dihapus lewat admin.
+- Job store SQLite menyimpan status dan statistik anonim; media di `storage/whatsapp/jobs/<uuid>/` dihapus otomatis setelah job selesai atau gagal.
+- **Privasi by design:** file asli, master HD, dan preview dihapus otomatis setelah terkirim—atau jika proses gagal. Nama file pengguna, nomor/JID, dan path media di-scrub dari job store; sapuan saat startup dan berkala membersihkan sisa job terminal serta folder yatim. Panel `/admin` hanya menampilkan statistik penggunaan, tanpa riwayat media, nama file, nomor pengguna, atau tombol unduh. Landing page memiliki seksi **Privasi** (`#privasi`).
 - Panel admin aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikan `/admin` dan `/api/admin/*` dengan 404; set `true` untuk memaksa aktif.
 - Halaman TikTok hanya menampilkan pemberitahuan “segera hadir”. Belum ada pemrosesan video TikTok.
 - Judul di landing page dan halaman upload muncul **per kata saat masuk viewport** memakai GSAP + ScrollTrigger. Teks tetap dirender di server; pengguna dengan `prefers-reduced-motion` langsung melihat judul utuh.
@@ -45,7 +46,7 @@ Saat ini web berjalan di Vercel dan bot WhatsApp berjalan di VPS Ubuntu 24.04 ya
 
 Yang belum:
 
-- Database PostgreSQL, antrean produksi, retensi otomatis, kuota penyimpanan.
+- Database PostgreSQL, antrean produksi, retensi metadata anonim, kuota penyimpanan.
 - Monitoring, backup terjadwal, dan hardening lanjutan (fail2ban, rotasi kredensial). Bagian [Vercel](#vercel) menjelaskan pembagian web/bot.
 - Benchmark kualitas Status yang sistematis di beberapa perangkat.
 
@@ -59,14 +60,15 @@ flowchart LR
   W -->|POST /api/uploads| A[API Next.js]
   A -->|token internal| B[Bot lokal :3999]
   B -->|antrean SQLite| P[FFmpeg / sharp / Real-ESRGAN]
-  P -->|master + preview| S[(storage/whatsapp)]
+  P -->|master + preview| S[(storage sementara)]
   S -->|dokumen HD + preview| WA[Sesi WhatsApp Web]
   WA --> U
+  WA -->|selesai atau gagal| D[Hapus file + metadata identitas]
   AD[Admin /admin] -->|token admin| A
   A --> B
 ```
 
-Next.js tidak membuka database secara langsung. Job dimiliki proses bot: upload diteruskan ke API internal di `127.0.0.1:3999`, bot menyimpan file, memproses, lalu mengirim lewat sesi WhatsApp yang sudah tertaut.
+Next.js tidak membuka database secara langsung. Job dimiliki proses bot: upload diteruskan ke API internal di `127.0.0.1:3999`, bot menyimpan file sementara, memproses, lalu mengirim lewat sesi WhatsApp yang sudah tertaut. Begitu job selesai atau gagal, folder media dihapus dan metadata identitasnya di-scrub; yang tersisa hanya angka penggunaan anonim.
 
 ## Verifikasi nomor
 
@@ -145,10 +147,11 @@ Token admin ada di `.env.local` (`ADMIN_TOKEN`). Token hanya diketik di halaman 
    - video: dokumen `ClearClip-HD-xxxx.mp4` atau `ClearClip-HD-xxxx-1.mp4` dan `-2.mp4`, lalu video preview;
    - gambar: dokumen JPG/PNG, lalu gambar preview.
 7. Untuk Status, unduh dokumen HD, simpan ke galeri, lalu unggah dari galeri.
+8. Setelah pengiriman selesai, file di server dihapus otomatis. Simpan dokumen HD di galeri WhatsApp jika ingin menyimpannya.
 
 Saat tombol upload ditekan dengan form yang valid, muncul toast di bawah layar selama 4 detik: unggah Status dengan cara **forward atau teruskan** agar gambar/video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah. Toast bisa ditutup lebih awal dan hilang otomatis.
 
-Nomor tujuan dapat mengirim `STOP` atau `BERHENTI` untuk berhenti menerima pesan ClearClip. Perintah `MULAI` atau `START` dari nomor yang sama membuka blokir, lalu nomor harus diverifikasi ulang. Video yang dikirim lewat chat bot tetap dibatasi 90 detik; video lebih panjang dan gambar harus lewat halaman web. Admin bisa menghapus job beserta seluruh filenya.
+Nomor tujuan dapat mengirim `STOP` atau `BERHENTI` untuk berhenti menerima pesan ClearClip. Perintah `MULAI` atau `START` dari nomor yang sama membuka blokir, lalu nomor harus diverifikasi ulang. Video yang dikirim lewat chat bot tetap dibatasi 90 detik; video lebih panjang dan gambar harus lewat halaman web. Media dihapus otomatis setelah job selesai atau gagal; admin tidak memiliki daftar riwayat atau tombol unduh media.
 
 ## Kualitas video dan gambar
 
@@ -162,7 +165,7 @@ Karena itu:
 - Video dengan tinggi ≤1000 px dan durasi bagian ≤30 detik bisa memakai Real-ESRGAN 4× jika dependensi AI tersedia. Jika gagal, proses jatuh kembali ke FFmpeg biasa. Video yang dipecah dua (masing-masing ≥45 detik) memakai jalur FFmpeg, bukan AI.
 - Master dikirim sebagai dokumen supaya diterima utuh. Jika master lebih dari 15,8 MB, dibuat preview ≤15,8 MB (H.264 Main tanpa B-frame, AAC 128 kbps, two-pass) untuk video message; jika lebih kecil, preview memakai master yang sama.
 - Gambar di-resize ke sisi terpanjang 1080–1920 tanpa crop. PNG dengan alpha tetap PNG; lainnya menjadi JPEG kualitas 93 dengan chroma 4:4:4. HEIC/HEIF (HEVC) di-decode lewat libheif WASM dan transformasi orientasi/cerminnya diterapkan sebelum resize; JPEG/PNG/WebP memakai auto-rotate EXIF dari `sharp`.
-- Pengiriman dua bagian diuji dengan video sintetis 100 detik: dua bagian @50 detik, keduanya 1080×1920, unduhan admin bagian 1 dan 2 cocok dengan file di server.
+- Pengiriman dua bagian diuji dengan video sintetis 100 detik: dua bagian @50 detik, keduanya 1080×1920, terkirim berurutan ke WhatsApp.
 
 Pengukuran lokal di Mac M4:
 
@@ -219,7 +222,7 @@ Bot produksi berjalan di VPS Ubuntu 24.04 di `/opt/clearclip` sebagai service sy
 
 Jangan menjalankan bot kedua di Mac dengan sesi WhatsApp yang sama saat service VPS aktif. Untuk cutover, hentikan bot lama, salin snapshot `.wa-auth/session.sqlite` serta `storage/whatsapp` dalam keadaan berhenti, lalu jalankan `clearclip-bot`.
 
-Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, `/api/admin/connection*`, `/api/recipient/verifications*`, dan `/api/admin/sending`. Route verifikasi, koneksi, dan kontrol jeda memerlukan token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
+Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/usage`, `/api/admin/connection*`, `/api/recipient/verifications*`, dan `/api/admin/sending`. Route penggunaan, verifikasi, koneksi, dan kontrol jeda memerlukan token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/qr.png` tetap hanya bisa dibuka dari loopback. Endpoint riwayat dan unduh media tidak lagi tersedia. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
 
 Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel (harus URL HTTPS publik, bukan `http://127.0.0.1:3999`), `systemctl status clearclip-bot`, dan `WA_PUBLIC_HOSTS` di env bot. Setelah env Vercel diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
 
@@ -242,10 +245,23 @@ Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah
 ### Batasan yang tidak hilang di Vercel
 
 - **Upload kecil lewat proxy.** File sampai 3,5 MB masih lewat `/api/uploads` di Vercel. File lebih besar memakai jalur langsung bertiket ke bot, jadi batas body function Vercel tidak berlaku untuk file besar. Kalau `WA_BOT_URL` belum publik atau origin Vercel belum masuk `CLEARCLIP_ALLOWED_ORIGINS`, upload besar akan gagal dengan pesan yang menjelaskan penyebabnya.
-- **Unduhan admin lewat proxy.** File besar diunduh lewat route Next.js yang meneruskan dari bot; di Vercel ini ikut terkena batas ukuran dan durasi fungsi.
+- **Tidak ada unduhan media dari web/admin.** Hasil hanya dikirim ke WhatsApp; setelah terkirim atau gagal, file di server dihapus otomatis dan panel hanya menampilkan statistik penggunaan.
 - **Bot harus tetap hidup.** Kalau VPS atau service bot mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, verifikasi nomor dan upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
 
 Untuk saat ini, web di Vercel + bot di VPS sudah memisahkan web dari komputer pribadi. Jika ingin seluruh stack di satu server, Next.js dapat dipindahkan ke VPS yang sama nanti.
+
+## Privasi & retensi media
+
+ClearClip dirancang untuk menyimpan sesedikit mungkin. Halaman publik `#privasi` menjelaskan komitmen yang sama kepada pengguna.
+
+- **Media sementara.** File yang diunggah lewat web atau dikirim ke bot hanya disimpan di `storage/whatsapp/jobs/<uuid>/` selama job masih aktif (antre, diproses, siap, atau sedang dikirim).
+- **Hapus otomatis setelah selesai.** Begitu job berstatus `completed` atau `failed`, bot menghapus seluruh folder media—input, master HD, preview, file kerja, dan log part—lalu menandai `media_cleared_at`. Job `failed` juga dibersihkan karena tidak ada alur retry yang memakai file lama.
+- **Sapuan pengaman.** Saat startup dan setiap 60 detik, `wa/media-retention.ts` membersihkan job terminal yang belum terhapus dan folder yatim yang tidak terkait job aktif. Folder yatim harus berumur lebih dari satu jam agar upload yang sedang berjalan tidak tersentuh.
+- **Scrub metadata identitas.** Setelah media dihapus, `original_name`, `sender_name`, `chat_jid`, `sender_jid`, `input_path`, `output_path`, `send_path`, dan `parts_json` di-null-kan/dikosongkan. Upload web baru juga tidak lagi menyimpan nama file pengguna sejak awal.
+- **Yang tersisa hanya statistik anonim.** Job store masih menyimpan status, jenis media, durasi, ukuran input/output, waktu, dan statistik pemakaian. Data ini tidak ditampilkan per job; panel hanya menerima agregat dari `store.getUsageStats()`.
+- **Tanpa riwayat media di panel.** `/admin` hanya menampilkan statistik penggunaan agregat dan kontrol operasional (koneksi WhatsApp, QR, jeda kirim). Tidak ada daftar job, nama file, nomor pengguna, ID job, riwayat media, atau tombol unduh. Endpoint `/api/admin/jobs*` dan `/files/*` sudah dihapus; panel loopback `127.0.0.1:3999` juga hanya menampilkan penggunaan.
+- **Yang tetap disimpan untuk operasional:** sesi WhatsApp (`.wa-auth/session.sqlite`, mode `0600`), basis data verifikasi/kuota anti-spam berisi hash, konfigurasi, dan metadata anonim di atas. Tidak ada katalog media yang dipertahankan.
+- **Batasannya:** media masih tersimpan sementara selama job aktif atau menunggu dikirim. Jika proses mati mendadak sebelum cleanup, media job terminal/folder yatim dihapus pada sapuan berikutnya (startup atau interval); tidak ada jaminan penghapusan seketika saat listrik padam.
 
 ## Panel admin
 
@@ -254,14 +270,12 @@ Untuk saat ini, web di Vercel + bot di VPS sudah memisahkan web dari komputer pr
 - Kalau `/admin` mengembalikan 404, periksa apakah `ADMIN_PANEL_ENABLED` diisi `false` atau `ADMIN_TOKEN` belum ada di environment yang sedang dipakai.
 - Kartu **Koneksi server** menampilkan status bot (`Terhubung`, `Menunggu QR`, `Menyambung ulang`, `Sesi diganti`, dan lainnya), nama serta nomor bot, waktu tersambung, dan error terakhir.
 - Saat bot membutuhkan QR, kartu menampilkan QR tersebut langsung di panel admin. QR diambil lewat endpoint admin bertoken dan berganti otomatis.
-- **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak menghapus job maupun file.
+- **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak mengubah statistik penggunaan.
 - Kartu **Antrean pengiriman** menjeda atau melanjutkan pengiriman hasil upload dan video dari WhatsApp. Saat dijeda, bot tetap membalas verifikasi dan perintah STOP/MULAI, tetapi upload baru ditolak dan job yang belum terkirim menunggu. Bila `CLEARCLIP_PAUSE_SENDS=1` aktif di environment, tombol lanjutkan dinonaktifkan sampai variabel itu dihapus dan bot di-restart.
 - Kalau proses bot mati, panel tidak bisa menghidupkannya dari web; jalankan `systemctl start clearclip-bot` di VPS. Kartu koneksi akan menampilkan pesan bahwa bot tidak bisa dihubungi.
-- Riwayat menampilkan sumber (web/WhatsApp), jenis media, status, nomor tujuan, durasi, ukuran, dan jumlah bagian.
-- Tombol **Unduh HD** mengunduh master per bagian lewat `/api/admin/jobs/<id>/file?part=N`. Gambar memakai ekstensi JPG/PNG sesuai hasil.
-- **Hapus** menghapus baris job dan seluruh folder input, master, serta preview.
-- **Hapus n job selesai/gagal** membersihkan job berstatus `completed` atau `failed` sekaligus.
-- Job yang masih antre atau diproses tidak bisa dihapus.
+- Panel hanya menampilkan **statistik penggunaan agregat** dari `/api/admin/usage`: total job, terkirim, gagal, yang sedang berjalan, durasi diproses, jenis media, jumlah media yang dihapus, data yang dihapus, serta penggunaan 24 jam terakhir.
+- Tidak ada daftar job, ID job, nama file, nomor pengguna, riwayat media, atau tautan unduh. Endpoint lama `/api/admin/jobs*` dan `/files/*` sudah dihapus.
+- Media dihapus otomatis di bot; panel tidak memiliki tombol hapus atau unduh media.
 
 Struktur penyimpanan:
 
@@ -278,6 +292,8 @@ storage/whatsapp/jobs/<id>/chat.mp4         preview chat (bila master > 15,8 MB)
 storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 ```
 
+Folder `storage/whatsapp/jobs/<id>/` bersifat sementara. Setelah job selesai atau gagal, folder dihapus dan metadata identitasnya di-scrub otomatis—lihat [Privasi & retensi media](#privasi--retensi-media).
+
 ## Keamanan
 
 - Panel admin aktif bila `ADMIN_TOKEN` (min. 16 karakter) terisi, kecuali `ADMIN_PANEL_ENABLED=false`. Tanpa token, API admin fail-closed dengan 503. Perbandingan token constant-time, halaman admin `noindex`.
@@ -289,8 +305,9 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 - **Verifikasi opt-in:** kode 6 digit dibuat di bot dan ditampilkan di web lewat tautan `wa.me`; bot tidak mengirim kode apa pun lewat WhatsApp. Nomor tujuan harus mengirim `VERIFIKASI <kode>` dari WhatsApp-nya sendiri. Kode berlaku 10 menit. Token sesi acak 256-bit terikat ke nomor, disimpan sebagai hash, dan wajib dibawa saat upload. Permintaan kode baru tidak membatalkan kode pending sesi lain.
 - **Kuota persisten:** cooldown 10 menit, 3 job/24 jam per nomor, 10 job/24 jam per IP (hash), dan 50 job/24 jam global. Diperiksa di bot, termasuk untuk upload langsung, dan tetap berlaku setelah restart. Pembuatan kode verifikasi dibatasi 5 permintaan/15 menit per IP dan 200/jam global; tidak ada batas per nomor agar orang lain tidak bisa menghabiskan kuota verifikasi korban.
 - **Blokir dan jeda:** `STOP`/`BERHENTI` memasukkan nomor ke blocklist; job antre/siap kirim untuk nomor itu dibatalkan tanpa dikirim. `MULAI`/`START` membuka blokir dan mewajibkan verifikasi ulang. Sakelar jeda admin menghentikan pengiriman hasil tanpa memutus sesi.
+- **Privasi media:** file media dihapus otomatis setelah job selesai/gagal, metadata nama/JID/path di-scrub, dan panel hanya menerima statistik penggunaan agregat. Folder yatim dibersihkan berkala setelah satu jam; detail di [Privasi & retensi media](#privasi--retensi-media).
 - Filter awal web tetap memakai rate limit in-memory 30 per jam per IP. Ini hanya lapisan awal; kuota utama ada di bot.
-- Nama file pengguna tidak dipakai sebagai path. File disimpan di folder ber-ID UUID dengan nama tetap.
+- Nama file pengguna tidak dipakai sebagai path dan tidak disimpan untuk upload web baru; file disimpan di folder ber-ID UUID dengan nama tetap, lalu seluruh foldernya dihapus setelah job selesai.
 - Perintah FFmpeg dijalankan tanpa shell dan dengan batas waktu.
 - File dan folder sensitif dibuat dengan mode `0600`/`0700`.
 - `.env.local`, `.wa-auth/`, `storage/`, `.venv-sr/`, `.wa-models/`, `node_modules/`, dan `.next/` diabaikan Git.
@@ -299,7 +316,7 @@ Yang masih terbuka:
 
 - Verifikasi memakai pesan masuk WhatsApp, belum OTP/Cloud API, dan belum memakai CAPTCHA/Turnstile.
 - Panel bot tidak punya login aplikasi; siapa pun yang bisa memakai akun OS ini saat bot menunggu QR bisa membukanya.
-- Belum ada retensi otomatis. File tersimpan sampai admin menghapusnya.
+- Metadata penggunaan anonim (status, jenis media, durasi, ukuran, waktu) masih tersimpan di SQLite untuk statistik dan belum memiliki jadwal pruning; media dan metadata identitasnya sudah dihapus otomatis.
 - Belum ada antivirus atau pemeriksaan lanjutan selain validasi tipe dan decode oleh FFmpeg/`sharp`.
 - Belum ada monitoring atau alert otomatis untuk lonjakan penyalahgunaan; sakelar jeda masih manual.
 
@@ -387,7 +404,7 @@ npm run lint
 npm run build
 ```
 
-Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption, klasifikasi gambar/HEIC, dan perintah verifikasi), job store, rate limiter, tiket upload, auth admin, pipeline HEIC, serta `RecipientStore` (verifikasi, blokir, kuota, dan sakelar jeda). Total 53 tes.
+Test memakai Vitest: slider perbandingan, helper WhatsApp (termasuk caption, klasifikasi gambar/HEIC, dan perintah verifikasi), job store, retensi/scrub media, agregasi penggunaan, rate limiter, tiket upload, auth admin, pipeline HEIC, serta `RecipientStore` (verifikasi, blokir, kuota, dan sakelar jeda). Total 57 tes.
 
 ## Struktur
 
@@ -402,7 +419,7 @@ app/
   api/verify/status/route.ts        cek status verifikasi sesi
   api/server-status/route.ts        status publik untuk badge landing
   api/jobs/[id]/route.ts            status job publik (UUID)
-  api/admin/jobs/                   riwayat, unduh per bagian, hapus, cleanup
+  api/admin/usage/                  statistik penggunaan agregat
   api/admin/connection/             status bot, QR, sambung ulang, reset sesi
   api/admin/sending/                jeda/lanjutkan pengiriman hasil
 components/                         UI landing, upload, admin, ikon
@@ -411,6 +428,7 @@ components/                         UI landing, upload, admin, ikon
   contributors.tsx                  kartu kontributor + tautan profil GitHub
   light-ambient-backdrop.tsx        latar Motion untuk seksi terang/gelap
   motion-card.tsx                   masuk + hover kartu dengan Motion
+  privacy-promise.tsx               seksi Privasi + kartu retensi media
   server-status.tsx                 badge status server di landing
   site-loader.tsx                   loader Motion tiga detik saat halaman dibuka
   scroll-showcase.tsx               seksi "Galeri HP-mu" dengan Container Scroll
@@ -438,6 +456,7 @@ wa/
   processor.ts                      pipeline FFmpeg + AI + preview
   image-processor.ts                pipeline gambar sharp
   job-store.ts                      SQLite job store + migrasi
+  media-retention.ts                hapus media + scrub metadata + sapuan yatim
   ai/upscale_video.py               Real-ESRGAN (SRVGGNetCompact 4×)
 scripts/setup-ai-sr.sh              setup AI
 tests/                              tes Vitest
@@ -464,6 +483,7 @@ deploy/
 - Komponen pihak ketiga bergaya shadcn ditempatkan di `components/ui/`. Folder ini dibuat manual; proyek sudah memakai TypeScript, Tailwind CSS v4, alias `@/*`, dan `motion`, jadi belum perlu menjalankan `shadcn init` atau menambah `components.json`. `ContainerScroll` memakai Motion.
 - **Motion AI Kit** (`motion-ai` 14.5.0) terpasang di scope project: skill `/motion` dan turunannya ada di `.agents/skills/`, sedangkan MCP `motion` (`https://mcp.motion.dev`) tercatat di `.codex/config.toml`. Upgrade dengan `npx motion-ai@latest`. Setelah migrasi ke `LazyMotion`, First Load JS landing turun dari 225 kB ke 216 kB dan `/upload` dari 202 kB ke 173 kB.
 - Kontributor ditampilkan di footer (`#kontributor`). Kartu **rendydevs** memakai avatar GitHub dan menautkan ke profil GitHub-nya; kartu **DeepSeek Agent** memakai mark orisinal dan menautkan ke organisasi resmi DeepSeek karena agent ini tidak memiliki akun GitHub pribadi (detail di [CONTRIBUTORS.md](CONTRIBUTORS.md)).
+- Privasi diterapkan sebagai perilaku backend, bukan sekadar teks: media dihapus setelah status akhir, metadata sensitif di-scrub, panel `/admin` hanya memakai `/api/admin/usage`, dan landing menampilkan kartu Privasi. Lihat [Privasi & retensi media](#privasi--retensi-media).
 - Foto di seksi showcase adalah stok Unsplash [`photo-1719948507064-d6ce994516f9`](https://images.unsplash.com/photo-1719948507064-d6ce994516f9), dipotong 1600×1000 dan disimpan lokal di `public/images/`. Foto diberi label “Ilustrasi” karena bukan hasil pemrosesan pengguna.
 - Mode malam meng-override token warna di `app/globals.css` lewat `data-theme="dark"`; permukaan `bg-sand` diberi warna gelap dan semua aksesori lime/sage/cream tetap memakai tinta gelap agar tombol dan highlight terbaca. Preferensi tema diterapkan oleh skrip inline di `app/layout.tsx` sebelum paint.
 - Loader memakai state `data-site-loader`; tanpa JavaScript, aturan `<noscript>` menyembunyikannya agar konten tetap bisa dibaca.
@@ -474,7 +494,7 @@ deploy/
 
 1. Uji pengiriman dokumen HD dan preview ke beberapa nomor nyata, termasuk video dua bagian, lalu ukur hasil setelah diunggah ke Status.
 2. Tambahkan CAPTCHA/Turnstile, monitoring, dan alert otomatis untuk lonjakan penyalahgunaan; pertimbangkan Cloud API resmi untuk produksi.
-3. Pindahkan job store ke PostgreSQL, tambahkan retensi otomatis dan kuota.
+3. Pindahkan job store ke PostgreSQL, lalu tambahkan kebijakan retensi metadata anonim dan backup terjadwal.
 4. Bila ingin seluruh stack di satu server, pindahkan web Next.js ke VPS yang sama; saat ini web di Vercel dan bot di VPS sudah berjalan terpisah.
 5. Tambah observability: log terstruktur, metrik waktu proses, retry pengiriman.
 6. Setelah alur Status WhatsApp stabil, rancang pipeline TikTok terpisah.

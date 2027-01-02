@@ -5,7 +5,7 @@ const original = process.env.ADMIN_TOKEN;
 const originalEnabled = process.env.ADMIN_PANEL_ENABLED;
 
 function requestWith(token?: string): Request {
-  return new Request("http://localhost/api/admin/jobs", {
+  return new Request("http://localhost/api/admin/usage", {
     headers: token ? { authorization: `Bearer ${token}` } : {},
   });
 }

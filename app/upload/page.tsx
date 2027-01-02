@@ -27,6 +27,10 @@ const STEPS = [
     title: "Terima di WhatsApp",
     body: "Master HD dikirim sebagai dokumen, lalu preview di chat yang sama dari nomor WhatsApp server. Video di atas 90 detik dikirim dalam dua bagian berurutan.",
   },
+  {
+    title: "File langsung dihapus",
+    body: "Setelah hasil terkirim—atau jika proses gagal—file asli, master HD, dan preview dihapus otomatis dari server. Panel hanya menampilkan statistik penggunaan.",
+  },
 ];
 
 export default function UploadPage() {
@@ -183,8 +187,8 @@ export default function UploadPage() {
               </div>
               <p className="text-xs leading-relaxed text-muted">
                 Dengan mengunggah, kamu setuju file diproses di server
-                ClearClip. Admin dapat menghapus riwayat dan file untuk menjaga
-                penyimpanan.
+                ClearClip. File dihapus otomatis setelah terkirim atau gagal
+                diproses; panel hanya menampilkan statistik penggunaan.
               </p>
             </aside>
           </div>

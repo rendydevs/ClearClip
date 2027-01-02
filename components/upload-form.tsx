@@ -598,8 +598,9 @@ export function UploadForm() {
           )}
         </p>
         <p className="mt-4 max-w-[52ch] text-xs leading-relaxed text-muted">
-          Kualitas akhir saat diunggah ke Status tetap mengikuti kompresi
-          WhatsApp. Gunakan file dokumen HD untuk hasil paling jernih.
+          File di server sudah dihapus otomatis setelah pengiriman. Kualitas
+          akhir saat diunggah ke Status tetap mengikuti kompresi WhatsApp.
+          Gunakan file dokumen HD untuk hasil paling jernih.
         </p>
         <button
           type="button"

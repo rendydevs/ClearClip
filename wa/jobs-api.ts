@@ -1,6 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -192,7 +191,7 @@ function publicJob(job: JobRecord) {
     processing: "Media sedang diproses.",
     ready: "Media selesai diproses, menunggu dikirim ke WhatsApp.",
     sending: "Hasil sedang dikirim ke WhatsApp Anda.",
-    completed: "Media sudah dikirim ke WhatsApp Anda.",
+    completed: "Media sudah dikirim ke WhatsApp Anda dan file di server sudah dihapus otomatis.",
     failed: "Media gagal diproses. Silakan unggah ulang.",
   };
   return {
@@ -409,7 +408,7 @@ async function handleUpload({
       senderName: null,
       mimeType: baseMime,
       source: "web",
-      originalName,
+      originalName: null,
       mediaType: mediaKind,
       parts,
       splitConsent,
@@ -431,74 +430,6 @@ async function handleUpload({
   }
 }
 
-function outputForPart(job: JobRecord, part: number): string | null {
-  if (!job.outputPath) return null;
-  if (part === 1) return job.outputPath;
-  if (!job.partsJson) return null;
-  try {
-    const parsed: unknown = JSON.parse(job.partsJson);
-    if (!Array.isArray(parsed)) return null;
-    const item = parsed[part - 1] as { outputPath?: unknown } | undefined;
-    return item && typeof item.outputPath === "string"
-      ? item.outputPath
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-async function serveAdminFile(
-  response: ServerResponse,
-  id: string,
-  store: JobStore,
-  partParam: string | null,
-): Promise<void> {
-  const job = store.getJob(id);
-  if (!job) {
-    throw new HttpError(404, "Media tidak ditemukan.");
-  }
-  const part = Number(partParam ?? "1");
-  if (
-    !Number.isInteger(part) ||
-    part < 1 ||
-    part > Math.max(1, job.parts)
-  ) {
-    throw new HttpError(400, "Nomor bagian tidak valid.");
-  }
-  const outputRelative = outputForPart(job, part);
-  if (!outputRelative) {
-    throw new HttpError(404, "File hasil tidak ditemukan.");
-  }
-  const resolved = path.resolve(config.storageDir, outputRelative);
-  const jobsRoot = path.resolve(config.storageDir, "jobs") + path.sep;
-  if (!resolved.startsWith(jobsRoot)) {
-    throw new HttpError(400, "Path file tidak valid.");
-  }
-  let info;
-  try {
-    info = await stat(resolved);
-  } catch {
-    throw new HttpError(404, "File hasil tidak ditemukan di server.");
-  }
-  const extension = path.extname(resolved).toLowerCase();
-  const mimeType =
-    extension === ".png"
-      ? "image/png"
-      : extension === ".jpg" || extension === ".jpeg"
-        ? "image/jpeg"
-        : "video/mp4";
-  response.writeHead(200, {
-    "Content-Type": mimeType,
-    "Content-Length": info.size,
-    "Content-Disposition": `inline; filename="clearclip-${job.id.slice(0, 8)}-${part}${extension || ".mp4"}"`,
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-  });
-  createReadStream(resolved)
-    .on("error", () => response.destroy())
-    .pipe(response);
-}
-
 export async function handleJobsApi({
   request,
   response,
@@ -514,8 +445,8 @@ export async function handleJobsApi({
 }): Promise<boolean> {
   const pathname = url.pathname;
   const isJobs = pathname === "/api/jobs" || pathname.startsWith("/api/jobs/");
-  const isAdmin = pathname.startsWith("/api/admin/jobs");
-  if (!isJobs && !isAdmin) return false;
+  const isAdminUsage = pathname === "/api/admin/usage";
+  if (!isJobs && !isAdminUsage) return false;
   const method = request.method ?? "GET";
 
   try {
@@ -549,66 +480,8 @@ export async function handleJobsApi({
       return true;
     }
 
-    if (method === "GET" && pathname === "/api/admin/jobs") {
-      sendJson(response, 200, {
-        jobs: store.listRecent(300).map((job) => ({
-          ...job,
-          canDelete: job.status === "completed" || job.status === "failed",
-          hasOutput: Boolean(job.outputPath),
-        })),
-      });
-      return true;
-    }
-
-    if (method === "POST" && pathname === "/api/admin/jobs/cleanup") {
-      const jobs = store
-        .listRecent(500)
-        .filter((job) => job.status === "completed" || job.status === "failed");
-      let deleted = 0;
-      let freedBytes = 0;
-      for (const job of jobs) {
-        await rm(jobDirectory(job.id), { recursive: true, force: true });
-        if (store.deleteJob(job.id)) {
-          deleted += 1;
-          freedBytes += (job.inputBytes ?? 0) + (job.outputBytes ?? 0);
-        }
-      }
-      sendJson(response, 200, { deleted, freedBytes });
-      return true;
-    }
-
-    const adminFileMatch =
-      /^\/api\/admin\/jobs\/([A-Za-z0-9-]+)\/file$/.exec(pathname);
-    if (method === "GET" && adminFileMatch) {
-      await serveAdminFile(
-        response,
-        adminFileMatch[1],
-        store,
-        url.searchParams.get("part"),
-      );
-      return true;
-    }
-
-    const adminJobMatch = /^\/api\/admin\/jobs\/([A-Za-z0-9-]+)$/.exec(
-      pathname,
-    );
-    if (method === "DELETE" && adminJobMatch) {
-      const job = store.getJob(adminJobMatch[1]);
-      if (!job) throw new HttpError(404, "Job tidak ditemukan.");
-      if (job.status !== "completed" && job.status !== "failed") {
-        throw new HttpError(
-          409,
-          "Job masih antre atau sedang diproses. Tunggu selesai sebelum menghapus.",
-        );
-      }
-      await rm(jobDirectory(job.id), { recursive: true, force: true });
-      store.deleteJob(job.id);
-      console.log(`[web] job dihapus admin: ${job.id}`);
-      sendJson(response, 200, {
-        deleted: true,
-        id: job.id,
-        freedBytes: (job.inputBytes ?? 0) + (job.outputBytes ?? 0),
-      });
+    if (method === "GET" && isAdminUsage) {
+      sendJson(response, 200, store.getUsageStats());
       return true;
     }
 

@@ -1,14 +1,11 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import http, {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import path from "node:path";
 import QRCode from "qrcode";
 import { config } from "./config";
 import { errorMessage } from "./errors";
-import type { JobRecord, JobStore } from "./job-store";
+import type { JobStore } from "./job-store";
 import type { BotState } from "./state";
 import { handleConnectionApi, isConnectionApiPath } from "./connection-api";
 import { handleJobsApi } from "./jobs-api";
@@ -30,49 +27,6 @@ export interface PanelHandle {
   url: string;
   close: () => Promise<void>;
 }
-
-function outputFiles(job: JobRecord): string[] {
-  if (!job.outputPath) return [];
-  const files = [job.outputPath];
-  if (job.partsJson) {
-    try {
-      const parsed: unknown = JSON.parse(job.partsJson);
-      if (Array.isArray(parsed)) {
-        for (let index = 1; index < parsed.length; index += 1) {
-          const item = parsed[index] as { outputPath?: unknown } | undefined;
-          if (item && typeof item.outputPath === "string") {
-            files.push(item.outputPath);
-          }
-        }
-      }
-    } catch {
-      // Keep the first output only.
-    }
-  }
-  return files;
-}
-
-const PUBLIC_JOB_FIELDS = (job: JobRecord) => ({
-  id: job.id,
-  status: job.status,
-  senderName: job.senderName,
-  senderJid: job.senderJid,
-  mimeType: job.mimeType,
-  source: job.source,
-  originalName: job.originalName,
-  inputBytes: job.inputBytes,
-  outputBytes: job.outputBytes,
-  durationSeconds: job.durationSeconds,
-  mediaType: job.mediaType,
-  parts: job.parts,
-  splitConsent: job.splitConsent,
-  error: job.error,
-  createdAt: job.createdAt,
-  updatedAt: job.updatedAt,
-  outputUrls: outputFiles(job).map(
-    (_, index) => `/files/${job.id}/${index + 1}`,
-  ),
-});
 
 function sendJson(
   response: ServerResponse,
@@ -212,22 +166,14 @@ function renderPage(panelUrl: string): string {
     .qr-placeholder { color: #282828; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; letter-spacing: .08em; text-align: center; padding: 28px; }
     .qr-help { margin: 14px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
     .hidden { display: none !important; }
-    .jobs-card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px; }
-    .jobs-card h2 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.01em; }
-    .jobs-card > p { margin: 6px 0 16px; font-size: 12px; }
+    .usage-card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px; }
+    .usage-card h2 { margin: 0; font-size: 18px; font-weight: 500; letter-spacing: -.01em; }
+    .usage-card > p { margin: 6px 0 16px; font-size: 12px; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--lime-soft); font-size: 11px; }
-    .jobs { display: flex; flex-direction: column; }
-    .job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 18px; align-items: center; padding: 14px 0; border-top: 1px solid rgba(255,255,250,.1); }
-    .job:first-child { border-top: 0; }
-    .job-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--cream); }
-    .job-meta { margin-top: 4px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-    .job-error { margin-top: 4px; color: #f0a37d; font-size: 12px; overflow-wrap: anywhere; }
-    .job-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-    .badge { display: inline-flex; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
-    .badge[data-status="completed"] { border-color: var(--lime); color: var(--lime); }
-    .badge[data-status="failed"] { border-color: var(--danger); color: #f0a37d; }
-    .badge[data-status="processing"], .badge[data-status="sending"] { border-color: var(--lime-soft); color: var(--lime-soft); }
-    .job-side a { color: var(--lime); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+    .usage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .usage-item { border: 1px solid rgba(255,255,250,.1); border-radius: 6px; padding: 12px; min-width: 0; }
+    .usage-label { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; }
+    .usage-value { margin-top: 8px; color: var(--cream); font-size: 17px; overflow-wrap: anywhere; }
     .empty { padding: 20px 0 8px; color: var(--muted); font-size: 13px; }
     footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,250,.12); color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 1.7; letter-spacing: .04em; }
     a { color: var(--lime); }
@@ -235,10 +181,9 @@ function renderPage(panelUrl: string): string {
       .hero { grid-template-columns: 1fr; }
       .qr-card { max-width: 420px; }
       .wrap { padding: 18px; }
+      .usage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 520px) {
-      .job { grid-template-columns: 1fr; }
-      .job-side { align-items: flex-start; }
       header { align-items: flex-start; }
     }
   </style>
@@ -276,10 +221,10 @@ function renderPage(panelUrl: string): string {
       </div>
     </section>
 
-    <section class="jobs-card">
-      <h2>Media di server</h2>
-      <p class="muted">Tersimpan di <code>${escapeHtml(path.relative(process.cwd(), config.storageDir) || config.storageDir)}/jobs</code>. Daftar job terbaru:</p>
-      <div class="jobs" id="jobs"><div class="empty">Memuat…</div></div>
+    <section class="usage-card">
+      <h2>Penggunaan</h2>
+      <p class="muted">Statistik agregat. Panel ini tidak menampilkan nama file, nomor pengguna, atau riwayat media—file dihapus otomatis setelah selesai.</p>
+      <div class="usage-grid" id="usage"><div class="empty">Memuat…</div></div>
     </section>
 
     <footer>
@@ -298,15 +243,6 @@ function renderPage(panelUrl: string): string {
         replaced: 'Sesi diganti',
         stopped: 'Berhenti'
       };
-      var statusLabels = {
-        receiving: 'Menerima',
-        queued: 'Antre',
-        processing: 'Memproses',
-        ready: 'Siap dikirim',
-        sending: 'Mengirim',
-        completed: 'Terkirim',
-        failed: 'Gagal'
-      };
       var lastQrAt = -1;
 
       function el(tag, className, text) {
@@ -317,51 +253,45 @@ function renderPage(panelUrl: string): string {
       }
 
       function formatDuration(seconds) {
-        if (!seconds) return '—';
+        if (!seconds) return '0 dtk';
         var total = Math.round(seconds);
-        var m = Math.floor(total / 60);
-        var s = total % 60;
-        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        if (total < 60) return total + ' dtk';
+        var minutes = Math.floor(total / 60);
+        if (minutes < 60) return minutes + ' mnt';
+        var hours = Math.floor(minutes / 60);
+        return hours + ' j ' + (minutes % 60) + ' mnt';
       }
 
       function formatBytes(bytes) {
-        if (!bytes) return '—';
-        return (bytes / 1000000).toFixed(1) + ' MB';
+        if (!bytes) return '0 B';
+        if (bytes >= 1000000000) return (bytes / 1000000000).toFixed(2) + ' GB';
+        if (bytes >= 1000000) return (bytes / 1000000).toFixed(1) + ' MB';
+        if (bytes >= 1000) return Math.round(bytes / 1000) + ' KB';
+        return bytes + ' B';
       }
 
-      function renderJobs(jobs) {
-        var container = document.getElementById('jobs');
+      function renderUsage(usage) {
+        var container = document.getElementById('usage');
+        if (!container) return;
         container.textContent = '';
-        if (!jobs || jobs.length === 0) {
-          container.appendChild(el('div', 'empty', 'Belum ada media yang masuk.'));
+        if (!usage || !usage.total) {
+          container.appendChild(el('div', 'empty', 'Belum ada penggunaan.'));
           return;
         }
-        jobs.forEach(function (job) {
-          var row = el('div', 'job');
-          var main = el('div', '');
-          main.appendChild(el('div', 'job-id', job.id.slice(0, 8) + ' · ' + (job.senderName || job.senderJid || 'pengguna WhatsApp')));
-          var meta = [
-            job.mediaType === 'image' ? 'Gambar' : formatDuration(job.durationSeconds),
-            job.parts > 1 ? job.parts + ' bagian' : null,
-            formatBytes(job.inputBytes),
-            job.status === 'completed' || job.status === 'ready' ? formatBytes(job.outputBytes) + ' hasil' : null
-          ].filter(Boolean).join(' · ');
-          main.appendChild(el('div', 'job-meta', meta));
-          if (job.error) main.appendChild(el('div', 'job-error', job.error));
-          row.appendChild(main);
-          var side = el('div', 'job-side');
-          var badge = el('span', 'badge', statusLabels[job.status] || job.status);
-          badge.setAttribute('data-status', job.status);
-          side.appendChild(badge);
-          (job.outputUrls || []).forEach(function (outputUrl, index) {
-            var link = el('a', '', job.outputUrls.length > 1 ? 'Buka bagian ' + (index + 1) : 'Buka hasil');
-            link.href = outputUrl;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            side.appendChild(link);
-          });
-          row.appendChild(side);
-          container.appendChild(row);
+        var total = usage.total;
+        var items = [
+          ['Total job', String(total.jobs || 0)],
+          ['Terkirim', String(total.completed || 0)],
+          ['Media dihapus', String(total.mediaDeletedJobs || 0)],
+          ['Data dihapus', formatBytes(total.mediaDeletedBytes)],
+          ['Durasi diproses', formatDuration(total.durationSeconds)],
+          ['24 jam terakhir', String((usage.last24h && usage.last24h.jobs) || 0) + ' job']
+        ];
+        items.forEach(function (item) {
+          var box = el('div', 'usage-item');
+          box.appendChild(el('div', 'usage-label', item[0]));
+          box.appendChild(el('div', 'usage-value', item[1]));
+          container.appendChild(box);
         });
       }
 
@@ -405,7 +335,7 @@ function renderPage(panelUrl: string): string {
                 : 'QR belum tersedia.';
           document.getElementById('qr-stamp').textContent = '—';
         }
-        renderJobs(data.jobs);
+        renderUsage(data.usage);
       }
 
       function refresh() {
@@ -425,96 +355,6 @@ function renderPage(panelUrl: string): string {
   </script>
 </body>
 </html>`;
-}
-
-async function serveOutputFile(
-  request: IncomingMessage,
-  response: ServerResponse,
-  store: JobStore,
-  jobId: string,
-  part: number,
-): Promise<void> {
-  if (!/^[a-zA-Z0-9-]+$/.test(jobId)) {
-    sendJson(response, 400, { error: "ID job tidak valid." });
-    return;
-  }
-  const job = store.getJob(jobId);
-  const relative = job ? outputFiles(job)[part - 1] : undefined;
-  if (!job || !relative) {
-    sendJson(response, 404, { error: "Hasil belum tersedia." });
-    return;
-  }
-  const filePath = path.resolve(config.storageDir, relative);
-  if (!filePath.startsWith(path.resolve(config.storageDir, "jobs") + path.sep)) {
-    sendJson(response, 400, { error: "Path file tidak valid." });
-    return;
-  }
-  let info;
-  try {
-    info = await stat(filePath);
-  } catch {
-    sendJson(response, 404, { error: "Hasil belum tersedia." });
-    return;
-  }
-
-  const size = info.size;
-  let start = 0;
-  let end = size - 1;
-  let status = 200;
-  const extension = path.extname(filePath).toLowerCase();
-  const contentType =
-    extension === ".png"
-      ? "image/png"
-      : extension === ".jpg" || extension === ".jpeg"
-        ? "image/jpeg"
-        : "video/mp4";
-  const headers: Record<string, string> = {
-    "Content-Type": contentType,
-    "Accept-Ranges": "bytes",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Content-Disposition": `inline; filename="clearclip-${jobId.slice(0, 8)}-${part}${extension || ".mp4"}"`,
-  };
-
-  const range = request.headers.range;
-  if (range) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-    if (!match || (match[1] === "" && match[2] === "")) {
-      response.writeHead(416, { "Content-Range": `bytes */${size}` });
-      response.end();
-      return;
-    }
-    if (match[1] === "") {
-      const suffix = Number(match[2]);
-      start = Math.max(0, size - suffix);
-    } else {
-      start = Number(match[1]);
-    }
-    if (match[2] !== "") end = Math.min(size - 1, Number(match[2]));
-    if (
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      start < 0 ||
-      start > end ||
-      start >= size
-    ) {
-      response.writeHead(416, { "Content-Range": `bytes */${size}` });
-      response.end();
-      return;
-    }
-    status = 206;
-    headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
-  }
-
-  headers["Content-Length"] = String(end - start + 1);
-  response.writeHead(status, headers);
-  if (request.method === "HEAD") {
-    response.end();
-    return;
-  }
-  createReadStream(filePath, { start, end })
-    .on("error", () => response.destroy())
-    .pipe(response);
 }
 
 export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
@@ -539,11 +379,11 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
     const isJobsApi =
       url.pathname === "/api/jobs" ||
       url.pathname.startsWith("/api/jobs/") ||
-      url.pathname.startsWith("/api/admin/jobs");
+      url.pathname === "/api/admin/usage";
     const isConnectionApi = isConnectionApiPath(url.pathname);
     const isRecipientApi = isRecipientApiPath(url.pathname);
     if (!loopback && !isJobsApi && !isConnectionApi && !isRecipientApi) {
-      // A tunnel only exposes the token-protected APIs, never the QR panel.
+      // A public reverse proxy only exposes token-protected APIs, never the QR panel.
       sendJson(response, 404, { error: "Tidak ditemukan." });
       return;
     }
@@ -636,7 +476,7 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
           lastError: state.lastError,
           lastMessageAt: state.lastMessageAt,
         },
-        jobs: deps.store.listRecent(20).map(PUBLIC_JOB_FIELDS),
+        usage: deps.store.getUsageStats(),
       });
       return;
     }
@@ -663,26 +503,6 @@ export async function startPanel(deps: PanelDeps): Promise<PanelHandle> {
         "Cache-Control": "no-store",
       });
       response.end(method === "HEAD" ? undefined : cachedQr.buffer);
-      return;
-    }
-
-    const legacyFileMatch = /^\/files\/([^/]+)\/enhanced\.mp4$/.exec(
-      url.pathname,
-    );
-    if (legacyFileMatch) {
-      await serveOutputFile(request, response, deps.store, legacyFileMatch[1], 1);
-      return;
-    }
-
-    const fileMatch = /^\/files\/([^/]+)\/(\d+)$/.exec(url.pathname);
-    if (fileMatch) {
-      await serveOutputFile(
-        request,
-        response,
-        deps.store,
-        fileMatch[1],
-        Number(fileMatch[2]),
-      );
       return;
     }
 

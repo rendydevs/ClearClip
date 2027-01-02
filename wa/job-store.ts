@@ -38,6 +38,36 @@ export interface JobRecord {
   attempts: number;
   createdAt: string;
   updatedAt: string;
+  mediaClearedAt: string | null;
+}
+
+export interface UsageTotals {
+  jobs: number;
+  completed: number;
+  failed: number;
+  active: number;
+  videoJobs: number;
+  imageJobs: number;
+  durationSeconds: number;
+  inputBytes: number;
+  outputBytes: number;
+  mediaDeletedJobs: number;
+  mediaDeletedBytes: number;
+}
+
+export interface UsageWindow {
+  jobs: number;
+  completed: number;
+  failed: number;
+  durationSeconds: number;
+  inputBytes: number;
+  outputBytes: number;
+}
+
+export interface UsageStats {
+  generatedAt: string;
+  total: UsageTotals;
+  last24h: UsageWindow;
 }
 
 export interface CreateJobInput {
@@ -91,6 +121,7 @@ function mapRow(row: Row): JobRecord {
     attempts: Number(row.attempts ?? 0),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+    mediaClearedAt: nullableString(row.media_cleared_at),
   };
 }
 
@@ -139,7 +170,8 @@ export class JobStore {
         error TEXT,
         attempts INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        updated_at TEXT NOT NULL,
+        media_cleared_at TEXT
       );
       CREATE INDEX IF NOT EXISTS jobs_status_created
         ON jobs(status, created_at);
@@ -160,6 +192,7 @@ export class JobStore {
       ["parts", "INTEGER NOT NULL DEFAULT 1"],
       ["split_consent", "INTEGER NOT NULL DEFAULT 0"],
       ["parts_json", "TEXT"],
+      ["media_cleared_at", "TEXT"],
     ];
     for (const [name, declaration] of migrations) {
       if (!columns.has(name)) {
@@ -295,6 +328,112 @@ export class JobStore {
         `UPDATE jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`,
       )
       .run(error.slice(0, 1000), new Date().toISOString(), id);
+  }
+
+  /**
+   * Remove media references and identifying metadata once the media files
+   * have been deleted. Only anonymous technical counters remain for usage
+   * statistics and quotas.
+   */
+  markMediaCleared(id: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE jobs
+         SET input_path = NULL, output_path = NULL, send_path = NULL,
+             parts_json = NULL, original_name = NULL, sender_name = NULL,
+             chat_jid = '', sender_jid = '',
+             media_cleared_at = COALESCE(media_cleared_at, ?), updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(now, now, id);
+  }
+
+  listJobsPendingMediaCleanup(limit = 500): JobRecord[] {
+    const safeLimit = Math.max(1, Math.min(2000, Math.floor(limit)));
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM jobs
+         WHERE status IN ('completed', 'failed') AND media_cleared_at IS NULL
+         ORDER BY updated_at ASC
+         LIMIT ${safeLimit}`,
+      )
+      .all() as Row[];
+    return rows.map(mapRow);
+  }
+
+  getActiveJobIds(): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM jobs
+         WHERE status IN ('receiving', 'queued', 'processing', 'ready', 'sending')`,
+      )
+      .all() as Row[];
+    return rows.map((row) => String(row.id));
+  }
+
+  getUsageStats(now = new Date()): UsageStats {
+    const numberFrom = (value: unknown): number => {
+      const parsed = Number(value ?? 0);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const totalRow = this.db
+      .prepare(
+        `SELECT
+           COUNT(*) AS jobs,
+           COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
+           COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+           COALESCE(SUM(CASE WHEN status NOT IN ('completed', 'failed') THEN 1 ELSE 0 END), 0) AS active,
+           COALESCE(SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END), 0) AS video_jobs,
+           COALESCE(SUM(CASE WHEN media_type = 'image' THEN 1 ELSE 0 END), 0) AS image_jobs,
+           COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+           COALESCE(SUM(input_bytes), 0) AS input_bytes,
+           COALESCE(SUM(output_bytes), 0) AS output_bytes,
+           COALESCE(SUM(CASE WHEN media_cleared_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS media_deleted_jobs,
+           COALESCE(SUM(CASE WHEN media_cleared_at IS NOT NULL
+             THEN COALESCE(input_bytes, 0) + COALESCE(output_bytes, 0) ELSE 0 END), 0) AS media_deleted_bytes
+         FROM jobs`,
+      )
+      .get() as Row | undefined;
+    const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const recentRow = this.db
+      .prepare(
+        `SELECT
+           COUNT(*) AS jobs,
+           COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
+           COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+           COALESCE(SUM(duration_seconds), 0) AS duration_seconds,
+           COALESCE(SUM(input_bytes), 0) AS input_bytes,
+           COALESCE(SUM(output_bytes), 0) AS output_bytes
+         FROM jobs
+         WHERE created_at >= ?`,
+      )
+      .get(since) as Row | undefined;
+
+    return {
+      generatedAt: new Date().toISOString(),
+      total: {
+        jobs: numberFrom(totalRow?.jobs),
+        completed: numberFrom(totalRow?.completed),
+        failed: numberFrom(totalRow?.failed),
+        active: numberFrom(totalRow?.active),
+        videoJobs: numberFrom(totalRow?.video_jobs),
+        imageJobs: numberFrom(totalRow?.image_jobs),
+        durationSeconds: numberFrom(totalRow?.duration_seconds),
+        inputBytes: numberFrom(totalRow?.input_bytes),
+        outputBytes: numberFrom(totalRow?.output_bytes),
+        mediaDeletedJobs: numberFrom(totalRow?.media_deleted_jobs),
+        mediaDeletedBytes: numberFrom(totalRow?.media_deleted_bytes),
+      },
+      last24h: {
+        jobs: numberFrom(recentRow?.jobs),
+        completed: numberFrom(recentRow?.completed),
+        failed: numberFrom(recentRow?.failed),
+        durationSeconds: numberFrom(recentRow?.duration_seconds),
+        inputBytes: numberFrom(recentRow?.input_bytes),
+        outputBytes: numberFrom(recentRow?.output_bytes),
+      },
+    };
   }
 
   deleteJob(id: string): boolean {

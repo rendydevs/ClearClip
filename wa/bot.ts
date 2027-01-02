@@ -31,6 +31,7 @@ import {
 import { config } from "./config";
 import { UserFacingError, errorMessage } from "./errors";
 import { JobStore, type JobRecord } from "./job-store";
+import { finalizeJobMedia, sweepMediaRetention } from "./media-retention";
 import { startPanel, type PanelHandle } from "./panel";
 import { checkFfmpeg, probeVideo, processVideo } from "./processor";
 import { processImage } from "./image-processor";
@@ -88,6 +89,7 @@ let generation = 0;
 let reconnectAttempt = 0;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let pollTimer: NodeJS.Timeout | null = null;
+let retentionTimer: NodeJS.Timeout | null = null;
 let draining = false;
 let stopping = false;
 let connectionActionRunning = false;
@@ -109,6 +111,16 @@ function isJobRecipientBlocked(job: JobRecord): boolean {
       recipientStore.isBlockedPhone(phone),
     ) || jids.some((jid) => recipientStore.isBlockedJid(jid))
   );
+}
+
+async function markJobCompleted(jobId: string): Promise<void> {
+  store.markCompleted(jobId);
+  await finalizeJobMedia(store, config.storageDir, jobId);
+}
+
+async function markJobFailed(jobId: string, error: string): Promise<void> {
+  store.markFailed(jobId, error);
+  await finalizeJobMedia(store, config.storageDir, jobId);
 }
 
 function extractMessageText(normalized: NormalizedMessage): string | null {
@@ -376,7 +388,7 @@ async function processQueuedJob(job: JobRecord): Promise<void> {
       `[wa] selesai ${job.id}: ${parts} bagian, total master ${(totalOutputBytes / 1e6).toFixed(2)} MB`,
     );
   } catch (error) {
-    store.markFailed(job.id, errorMessage(error));
+    await markJobFailed(job.id, errorMessage(error));
     console.error(`[wa] gagal memproses ${job.id}: ${errorMessage(error)}`);
     const message =
       error instanceof UserFacingError
@@ -392,7 +404,7 @@ async function drainReadyJobs(): Promise<void> {
     const job = store.claimNextReady();
     if (!job) return;
     if (isJobRecipientBlocked(job)) {
-      store.markFailed(
+      await markJobFailed(
         job.id,
         "Dibatalkan: nomor tujuan memilih berhenti menerima pesan.",
       );
@@ -402,18 +414,18 @@ async function drainReadyJobs(): Promise<void> {
 
     try {
       if (config.testSkipSend) {
-        store.markCompleted(job.id);
+        await markJobCompleted(job.id);
         console.warn(
           `[wa] MODE UJI: ${job.id} ditandai selesai TANPA dikirim ke WhatsApp.`,
         );
         continue;
       }
       await sendReadyResult(job);
-      store.markCompleted(job.id);
+      await markJobCompleted(job.id);
       console.log(`[wa] terkirim ${job.id}`);
     } catch (error) {
       const reason = errorMessage(error);
-      store.markFailed(job.id, `Gagal mengirim hasil: ${reason}`);
+      await markJobFailed(job.id, `Gagal mengirim hasil: ${reason}`);
       console.error(`[wa] gagal mengirim ${job.id}: ${reason}`);
       await safeSendText(
         job.chatJid,
@@ -432,7 +444,7 @@ async function drain(): Promise<void> {
       const job = store.claimNextQueued();
       if (!job) break;
       if (isJobRecipientBlocked(job)) {
-        store.markFailed(
+        await markJobFailed(
           job.id,
           "Dibatalkan: nomor tujuan memilih berhenti menerima pesan.",
         );
@@ -512,7 +524,7 @@ async function ingestReceivedVideo({
       error instanceof UserFacingError
         ? error.message
         : "Maaf, video gagal diterima. Coba kirim ulang beberapa saat lagi.";
-    store.markFailed(jobId, errorMessage(error));
+    await markJobFailed(jobId, errorMessage(error));
     console.error(`[wa] gagal menerima ${jobId}: ${errorMessage(error)}`);
     await safeSendText(chatJid, messageText);
   }
@@ -989,6 +1001,10 @@ async function shutdown(signal: string): Promise<void> {
     clearInterval(pollTimer);
     pollTimer = null;
   }
+  if (retentionTimer) {
+    clearInterval(retentionTimer);
+    retentionTimer = null;
+  }
 
   const current = socket;
   socket = null;
@@ -1040,6 +1056,20 @@ async function main(): Promise<void> {
     mode: 0o700,
   });
   store.resetStaleJobs();
+  try {
+    const startupSweep = await sweepMediaRetention(store, config.storageDir);
+    if (
+      startupSweep.clearedJobs > 0 ||
+      startupSweep.removedOrphans > 0 ||
+      startupSweep.failed > 0
+    ) {
+      console.log(
+        `[privasi] startup: ${startupSweep.clearedJobs} job dibersihkan, ${startupSweep.removedOrphans} folder yatim dihapus, ${(startupSweep.reclaimedBytes / 1e6).toFixed(1)} MB dibebaskan${startupSweep.failed > 0 ? `, ${startupSweep.failed} gagal` : ""}.`,
+      );
+    }
+  } catch (error) {
+    console.error(`[privasi] sapuan awal gagal: ${errorMessage(error)}`);
+  }
 
   panel = await startPanel({
     getState: () => state,
@@ -1063,6 +1093,21 @@ async function main(): Promise<void> {
   pollTimer = setInterval(() => {
     if (state.status === "open") kickDrain();
   }, 2500);
+  retentionTimer = setInterval(() => {
+    void sweepMediaRetention(store, config.storageDir)
+      .then((sweep) => {
+        if (sweep.clearedJobs > 0 || sweep.removedOrphans > 0) {
+          console.log(
+            `[privasi] ${sweep.clearedJobs} job dibersihkan, ${sweep.removedOrphans} folder yatim dihapus.`,
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(
+          `[privasi] sapuan berkala gagal: ${errorMessage(error)}`,
+        );
+      });
+  }, 60_000);
 }
 
 main().catch((error: unknown) => {
