@@ -160,7 +160,7 @@ export function AdminConnection({ token }: { token: string }) {
   async function runAction(kind: "restart" | "reset") {
     if (kind === "reset") {
       const confirmed = window.confirm(
-        "Putuskan tautan WhatsApp server ini? Kamu perlu memindai QR baru dari HP. Riwayat job dan file tidak dihapus.",
+        "Putuskan tautan WhatsApp server ini? Kamu perlu memindai QR baru dari HP. Statistik penggunaan tidak terpengaruh dan media tetap dihapus otomatis setelah job selesai.",
       );
       if (!confirmed) return;
     }
@@ -402,7 +402,8 @@ export function AdminConnection({ token }: { token: string }) {
 
       <p className="mt-5 border-t border-rule/30 pt-4 text-xs leading-relaxed text-muted">
         Perubahan dari panel ini hanya memengaruhi koneksi WhatsApp bot di
-        server. Job dan file pengguna tidak dihapus.
+        server. Statistik penggunaan tidak berubah dan media tetap dihapus
+        otomatis setelah job selesai.
       </p>
     </section>
   );

@@ -21,6 +21,9 @@ Saat ini web berjalan di Vercel dan bot WhatsApp berjalan di VPS Ubuntu 24.04 ya
 - **Bot produksi di VPS:** service systemd non-root `clearclip-bot` di `/opt/clearclip` (Ubuntu 24.04, Node 22, FFmpeg 6.1) diakses lewat Caddy + Let's Encrypt di `https://bot.clearclip.my.id`. Sesi WhatsApp, job lama, dan konfigurasi anti-spam sudah dipindahkan dari Mac; AI Real-ESRGAN berjalan di CPU dengan PyTorch 2.16. UFW hanya membuka port 22/80/443 dan bot tetap bind ke loopback.
 - Job store SQLite menyimpan status dan statistik anonim; media di `storage/whatsapp/jobs/<uuid>/` dihapus otomatis setelah job selesai atau gagal.
 - **Privasi by design:** file asli, master HD, dan preview dihapus otomatis setelah terkirim—atau jika proses gagal. Nama file pengguna, nomor/JID, dan path media di-scrub dari job store; sapuan saat startup dan berkala membersihkan sisa job terminal serta folder yatim. Panel `/admin` hanya menampilkan statistik penggunaan, tanpa riwayat media, nama file, nomor pengguna, atau tombol unduh. Landing page memiliki seksi **Privasi** (`#privasi`).
+
+  ![Seksi Privasi di landing ClearClip](docs/screenshots/privacy.png)
+
 - Panel admin aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikan `/admin` dan `/api/admin/*` dengan 404; set `true` untuk memaksa aktif.
 - Halaman TikTok hanya menampilkan pemberitahuan “segera hadir”. Belum ada pemrosesan video TikTok.
 - Judul di landing page dan halaman upload muncul **per kata saat masuk viewport** memakai GSAP + ScrollTrigger. Teks tetap dirender di server; pengguna dengan `prefers-reduced-motion` langsung melihat judul utuh.
@@ -464,6 +467,7 @@ docs/                               PRD, arsitektur, desain, riset WhatsApp
 docs/screenshots/landing.png        tangkapan layar landing page
 docs/screenshots/container-scroll.png  tangkapan layar seksi showcase
 docs/screenshots/contributors.png   tangkapan layar bagian kontributor
+docs/screenshots/privacy.png        tangkapan layar seksi Privasi
 public/images/clearclip-scroll-showcase.jpg  foto stok Unsplash (ilustrasi)
 public/images/contributors/rendydevs.jpg  avatar GitHub rendydevs
 public/images/contributors/deepseek-agent.png  mark DeepSeek Agent (bukan logo resmi DeepSeek)
