@@ -2,7 +2,7 @@
 
 ClearClip meningkatkan kualitas video dan gambar yang sudah terlanjur dikompres agar unggahan di media sosial seperti Status WhatsApp dan TikTok terlihat lebih jernih. Pengguna membuka halaman web, memilih file asli, mengetik nomor WhatsApp tujuan, dan server memproses file itu lalu mengirim master HD beserta preview dari nomor WhatsApp yang tertaut di server.
 
-Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac mini/VPS lewat tunnel. Belum ada PostgreSQL atau antrean terdistribusi.
+Saat ini web berjalan di Vercel dan bot WhatsApp berjalan di VPS Ubuntu 24.04 yang diakses lewat HTTPS `https://bot.clearclip.my.id`. Belum ada PostgreSQL atau antrean terdistribusi.
 
 ![Tampilan landing page ClearClip](docs/screenshots/landing.png)
 
@@ -18,6 +18,7 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 - Upscale AI Real-ESRGAN 4× untuk video low-res tertentu (opsional).
 - Pipeline gambar: HEIC/HEIF (HEVC) di-decode lewat `heic-decode` (libheif WASM) dengan rotasi/cermin sudah diterapkan; semua format lalu di-resize dengan `sharp` ke sisi terpanjang 1080–1920, sharpen ringan, lalu JPEG kualitas 93 atau PNG bila gambar punya transparansi. Output tetap JPG/PNG agar kompatibel dengan WhatsApp. Decode HEIC berjalan di proses bot, bukan di fungsi Vercel.
 - Pengiriman lewat sesi WhatsApp Web/QR: master HD sebagai dokumen, lalu preview di chat yang sama. Video dua bagian dikirim berurutan dengan label “Bagian 1 dari 2”.
+- **Bot produksi di VPS:** service systemd non-root `clearclip-bot` di `/opt/clearclip` (Ubuntu 24.04, Node 22, FFmpeg 6.1) diakses lewat Caddy + Let's Encrypt di `https://bot.clearclip.my.id`. Sesi WhatsApp, job lama, dan konfigurasi anti-spam sudah dipindahkan dari Mac; AI Real-ESRGAN berjalan di CPU dengan PyTorch 2.16. UFW hanya membuka port 22/80/443 dan bot tetap bind ke loopback.
 - Job store SQLite, file tersimpan di `storage/whatsapp/`, bisa dihapus lewat admin.
 - Panel admin aktif otomatis bila `ADMIN_TOKEN` (minimal 16 karakter) terisi. Set `ADMIN_PANEL_ENABLED=false` untuk menyembunyikan `/admin` dan `/api/admin/*` dengan 404; set `true` untuk memaksa aktif.
 - Halaman TikTok hanya menampilkan pemberitahuan “segera hadir”. Belum ada pemrosesan video TikTok.
@@ -28,7 +29,7 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 - Panel admin memiliki kartu **Koneksi server** untuk melihat status bot, memindai QR WhatsApp, menjalankan **Sambung ulang**, dan memutus tautan untuk mendapatkan QR baru.
 - Panel admin memiliki kartu **Antrean pengiriman** untuk menjeda dan melanjutkan pengiriman hasil tanpa memutus sesi WhatsApp. Jeda darurat ini juga bisa dipaksa lewat `CLEARCLIP_PAUSE_SENDS=1`.
 - Saat pengguna menekan tombol upload dengan form valid, muncul toast halus selama 4 detik berisi tips: unggah Status dengan cara **forward/teruskan** agar gambar atau video tetap jernih, dan jangan menambahkan elemen atau stiker saat mengunggah.
-- File di atas 3,5 MB di deployment Vercel tidak dikirim lewat body function Vercel. Browser meminta tiket upload bertanda tangan (berlaku 10 menit, sekali pakai) lalu mengunggah langsung ke server bot di Mac/VPS. File kecil tetap lewat proxy Next.js.
+- File di atas 3,5 MB di deployment Vercel tidak dikirim lewat body function Vercel. Browser meminta tiket upload bertanda tangan (berlaku 10 menit, sekali pakai) lalu mengunggah langsung ke server bot di VPS. File kecil tetap lewat proxy Next.js.
 - **Mode malam** dapat diubah lewat tombol bulan/matahari di header landing, upload, dan admin. Pilihan disimpan di `localStorage`, mengikuti preferensi sistem saat pertama dibuka, dan diterapkan sebelum halaman dilukis agar tidak berkedip.
 - Saat halaman dibuka pertama kali, loader **Motion** tiga detik menampilkan logo, progress bar, dan animasi latar sebelum halaman muncul. Scroll dikunci selama loader; pengguna `prefers-reduced-motion` tetap mendapat informasi loading tanpa animasi transform.
 - Latar landing memakai Motion lebih banyak: grid bergerak, bingkai melayang, cincin berputar, orb bercahaya, partikel, tanda plus, dan sapuan cahaya di hero/CTA, ditambah lapisan ambient di seksi Cara Kerja dan Mode Standar.
@@ -45,7 +46,7 @@ Saat ini web dapat berjalan di Vercel sementara bot WhatsApp berjalan di Mac min
 Yang belum:
 
 - Database PostgreSQL, antrean produksi, retensi otomatis, kuota penyimpanan.
-- Bot yang selalu hidup di VPS/server, monitoring, dan hardening produksi. Bagian [Vercel](#vercel) menjelaskan pembagian web/bot.
+- Monitoring, backup terjadwal, dan hardening lanjutan (fail2ban, rotasi kredensial). Bagian [Vercel](#vercel) menjelaskan pembagian web/bot.
 - Benchmark kualitas Status yang sistematis di beberapa perangkat.
 
 Peringatan: bot memakai sesi WhatsApp Web/QR lewat Baileys, bukan WhatsApp Business Platform resmi. Automasi seperti ini melanggar ketentuan WhatsApp dan bisa membuat nomor dibatasi atau dibanned. Gunakan nomor cadangan. Jalur resmi untuk produksi adalah Cloud API; risetnya ada di [docs/whatsapp-video-research.md](docs/whatsapp-video-research.md).
@@ -191,28 +192,49 @@ Konfigurasi yang perlu diisi di Vercel (Project → Settings → Environment Var
 
 `.env.local` tidak ikut ter-commit. Jangan meng-commit token ke repo.
 
-### Mengarahkan Vercel ke bot
+### Bot di VPS
 
-1. Jalankan bot di mesin/VPS yang hidup terus, dengan `CLEARCLIP_INTERNAL_TOKEN` yang sama, `WA_PUBLIC_HOSTS=bot.contoh.id` (persis hostname tunnel/proxy), dan `CLEARCLIP_ALLOWED_ORIGINS=https://domain-vercel-anda` untuk upload langsung dari browser.
-2. Arahkan domain itu ke `http://127.0.0.1:3999` lewat reverse proxy HTTPS atau tunnel. Bot tetap mendengarkan di loopback.
-3. Isi `WA_BOT_URL=https://bot.contoh.id` di Vercel.
+Bot produksi berjalan di VPS Ubuntu 24.04 di `/opt/clearclip` sebagai service systemd `clearclip-bot` dengan user sistem `clearclip`. Caddy menangani TLS `bot.clearclip.my.id` dan meneruskan ke `127.0.0.1:3999`; bot tetap hanya mendengar di loopback.
+
+1. Di DNS DomaiNesia, subdomain `bot` diarahkan dengan record **A → IP VPS**. Jangan arahkan subdomain ini ke Vercel.
+2. Di Vercel production, isi `WA_BOT_URL=https://bot.clearclip.my.id`. Di `/opt/clearclip/.env.local` (tidak di-commit), isi `WA_PUBLIC_HOSTS=bot.clearclip.my.id`, `CLEARCLIP_INTERNAL_TOKEN` yang sama dengan Vercel, dan `CLEARCLIP_ALLOWED_ORIGINS` yang memuat origin web.
+3. File unit systemd dan konfigurasi Caddy tersedia di [`deploy/clearclip-bot.service`](deploy/clearclip-bot.service) dan [`deploy/Caddyfile`](deploy/Caddyfile).
+4. Operasi rutin di VPS (root):
+
+   ```bash
+   systemctl status clearclip-bot
+   journalctl -u clearclip-bot -f
+   systemctl restart clearclip-bot
+   systemctl reload caddy
+   ```
+
+5. Deploy update dari GitHub:
+
+   ```bash
+   runuser -u clearclip -- sh -c 'cd /opt/clearclip && git pull --ff-only && npm ci --no-audit --no-fund'
+   systemctl restart clearclip-bot
+   ```
+
+6. AI upscaler opsional: `runuser -u clearclip -- sh -c 'cd /opt/clearclip && npm run ai:setup'`. Di Linux, skrip memasang PyTorch CPU; model disimpan di `.wa-models/realesr-general-x4v3.pth`.
+
+Jangan menjalankan bot kedua di Mac dengan sesi WhatsApp yang sama saat service VPS aktif. Untuk cutover, hentikan bot lama, salin snapshot `.wa-auth/session.sqlite` serta `storage/whatsapp` dalam keadaan berhenti, lalu jalankan `clearclip-bot`.
 
 Dengan `WA_PUBLIC_HOSTS`, host publik hanya boleh mengakses `/api/jobs*`, `/api/admin/jobs*`, `/api/admin/connection*`, `/api/recipient/verifications*`, dan `/api/admin/sending`. Route verifikasi, koneksi, dan kontrol jeda memerlukan token internal; khusus `POST /api/jobs/direct` menerima tiket HMAC berumur pendek yang hanya bisa dibuat oleh server web yang memegang token internal. Panel QR, `/api/state`, dan `/files/*` tetap hanya bisa dibuka dari loopback. `CLEARCLIP_ALLOWED_ORIGINS` wajib diisi origin web (mis. `https://clearclip-ivory.vercel.app`) agar browser boleh mengunggah langsung ke bot.
 
-Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel: nilainya harus URL HTTPS publik ke bot, bukan `http://127.0.0.1:3999`. Di sisi bot, daftarkan host tunnel itu di `WA_PUBLIC_HOSTS`. Setelah env diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
+Kalau badge status di landing menunjukkan **Offline** pada deployment, web tidak bisa menjangkau bot. Periksa `WA_BOT_URL` di Vercel (harus URL HTTPS publik, bukan `http://127.0.0.1:3999`), `systemctl status clearclip-bot`, dan `WA_PUBLIC_HOSTS` di env bot. Setelah env Vercel diubah, redeploy. Panel admin tetap bisa dibuka meski bot sedang offline untuk melihat error dan target `WA_BOT_URL` yang dipakai.
 
 Untuk panel admin di Vercel, isi `ADMIN_TOKEN` minimal 16 karakter di environment **Production**, pastikan `ADMIN_PANEL_ENABLED` tidak diisi `false`, lalu redeploy. File `.env.local` tidak ikut ter-deploy, jadi token harus diisi di dashboard Vercel.
 
 ### Domain kustom `clearclip.my.id`
 
-Domain ini dikelola di DomaiNesia dan diarahkan ke deployment produksi Vercel yang sama. Aplikasi memakai `https://www.clearclip.my.id` sebagai `metadataBase` (bisa diganti lewat `CLEARCLIP_SITE_URL`), dengan canonical `/` dan `/upload`.
+Domain ini dikelola di DomaiNesia dan diarahkan ke deployment produksi Vercel yang sama. Aplikasi memakai `https://www.clearclip.my.id` sebagai `metadataBase` (bisa diganti lewat `CLEARCLIP_SITE_URL`), dengan canonical `/` dan `/upload`. Subdomain bot (`bot.clearclip.my.id`) memakai DNS yang sama dan diarahkan langsung ke VPS, bukan ke Vercel.
 
 1. Buka **Vercel → Project ClearClip → Settings → Domains**, lalu tambahkan `clearclip.my.id` dan `www.clearclip.my.id`. Gunakan `www.clearclip.my.id` sebagai domain utama; arahkan `clearclip.my.id` ke `www` lewat **Edit → Redirect to**. Ini mengikuti rekomendasi Vercel dan membuat canonical aplikasi konsisten.
 2. Pilih **salah satu** cara mengelola DNS:
    - **A. Nameserver Vercel (paling sedikit langkah untuk domain baru).** Di Vercel, buka domain `clearclip.my.id` → tab **Vercel DNS** → **Set Up Vercel DNS**, lalu salin nameserver yang ditampilkan (biasanya `ns1.vercel-dns.com` dan `ns2.vercel-dns.com`). Di **MyDomaiNesia → Domains → clearclip.my.id → Nameserver**, pilih **Use Custom Nameservers**, masukkan nameserver dari Vercel, lalu klik **Change Nameservers**. Vercel akan mengurus record A/CNAME dan sertifikat HTTPS. Jangan menambahkan record A/CNAME di DNS Management DomaiNesia untuk cara ini.
    - **B. Record DNS di DomaiNesia.** Di Vercel, buka domain tersebut dan salin record A untuk apex serta CNAME untuk `www`. Di **MyDomaiNesia → Domains → clearclip.my.id → DNS Management**, tambahkan record **persis seperti yang ditampilkan Vercel** (`@` → **A** dan `www` → **CNAME**, sertakan titik di akhir bila ada). Hapus record A, AAAA, atau CNAME lain untuk host yang sama. Nameserver tetap memakai nameserver DomaiNesia yang tampil di tab **Nameserver**. Jangan menyalin IP/CNAME dari tutorial lama karena nilainya dapat berbeda per project.
 3. Kembali ke **Vercel → Settings → Domains** dan tunggu status domain valid/terhubung. Sertifikat HTTPS diterbitkan otomatis oleh Vercel.
-4. Di mesin bot, tambahkan `https://clearclip.my.id` dan `https://www.clearclip.my.id` ke `CLEARCLIP_ALLOWED_ORIGINS` di `.env.local`, lalu restart bot. `WA_BOT_URL` dan `WA_PUBLIC_HOSTS` tidak berubah karena keduanya menunjuk ke tunnel bot, bukan domain web.
+4. Di VPS, pastikan `https://clearclip.my.id` dan `https://www.clearclip.my.id` ada di `CLEARCLIP_ALLOWED_ORIGINS` pada `/opt/clearclip/.env.local`, lalu `systemctl restart clearclip-bot`. `WA_BOT_URL` dan `WA_PUBLIC_HOSTS` tidak berubah karena keduanya menunjuk ke subdomain bot, bukan domain web.
 5. Tidak ada environment Vercel baru yang wajib diisi. `CLEARCLIP_SITE_URL` opsional dan sudah memiliki default domain ini.
 
 Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah satu pengelola DNS. Propagasi nameserver bisa memerlukan waktu hingga 24–48 jam. Untuk domain yang baru didaftarkan, jika `dig NS clearclip.my.id` masih `NXDOMAIN` setelah nameserver diatur, tunggu beberapa jam lalu hubungi support DomaiNesia.
@@ -221,9 +243,9 @@ Jangan mencampur DNS Management DomaiNesia dengan nameserver Vercel; pilih salah
 
 - **Upload kecil lewat proxy.** File sampai 3,5 MB masih lewat `/api/uploads` di Vercel. File lebih besar memakai jalur langsung bertiket ke bot, jadi batas body function Vercel tidak berlaku untuk file besar. Kalau `WA_BOT_URL` belum publik atau origin Vercel belum masuk `CLEARCLIP_ALLOWED_ORIGINS`, upload besar akan gagal dengan pesan yang menjelaskan penyebabnya.
 - **Unduhan admin lewat proxy.** File besar diunduh lewat route Next.js yang meneruskan dari bot; di Vercel ini ikut terkena batas ukuran dan durasi fungsi.
-- **Bot harus tetap hidup.** Kalau Mac/tunnel mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, verifikasi nomor dan upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
+- **Bot harus tetap hidup.** Kalau VPS atau service bot mati, web di Vercel tetap bisa dibuka, tetapi status server menjadi Offline, verifikasi nomor dan upload gagal 503, dan admin menampilkan bot tidak bisa dihubungi.
 
-Untuk jangka panjang, pertimbangkan bot di VPS yang selalu hidup dan tunnel bernama, atau Cloud API resmi dengan object storage. Untuk sementara, web di Vercel + tunnel bot ke Mac sudah memisahkan web dari komputer yang bisa mati.
+Untuk saat ini, web di Vercel + bot di VPS sudah memisahkan web dari komputer pribadi. Jika ingin seluruh stack di satu server, Next.js dapat dipindahkan ke VPS yang sama nanti.
 
 ## Panel admin
 
@@ -234,7 +256,7 @@ Untuk jangka panjang, pertimbangkan bot di VPS yang selalu hidup dan tunnel bern
 - Saat bot membutuhkan QR, kartu menampilkan QR tersebut langsung di panel admin. QR diambil lewat endpoint admin bertoken dan berganti otomatis.
 - **Sambung ulang** menutup socket lalu membuka koneksi baru memakai sesi yang tersimpan. **Putuskan tautan & QR baru** (dengan konfirmasi) logout dari perangkat tertaut, menghapus sesi lokal, lalu meminta QR baru. Keduanya tidak menghapus job maupun file.
 - Kartu **Antrean pengiriman** menjeda atau melanjutkan pengiriman hasil upload dan video dari WhatsApp. Saat dijeda, bot tetap membalas verifikasi dan perintah STOP/MULAI, tetapi upload baru ditolak dan job yang belum terkirim menunggu. Bila `CLEARCLIP_PAUSE_SENDS=1` aktif di environment, tombol lanjutkan dinonaktifkan sampai variabel itu dihapus dan bot di-restart.
-- Kalau proses bot mati, panel tidak bisa menghidupkannya dari web; nyalakan lagi proses `npm run wa:bot` di server/VPS. Kartu koneksi akan menampilkan pesan bahwa bot tidak bisa dihubungi.
+- Kalau proses bot mati, panel tidak bisa menghidupkannya dari web; jalankan `systemctl start clearclip-bot` di VPS. Kartu koneksi akan menampilkan pesan bahwa bot tidak bisa dihubungi.
 - Riwayat menampilkan sumber (web/WhatsApp), jenis media, status, nomor tujuan, durasi, ukuran, dan jumlah bagian.
 - Tombol **Unduh HD** mengunduh master per bagian lewat `/api/admin/jobs/<id>/file?part=N`. Gambar memakai ekstensi JPG/PNG sesuai hasil.
 - **Hapus** menghapus baris job dan seluruh folder input, master, serta preview.
@@ -261,7 +283,7 @@ storage/whatsapp/jobs/<id>/part-N/          file kerja/preview bagian N
 - Panel admin aktif bila `ADMIN_TOKEN` (min. 16 karakter) terisi, kecuali `ADMIN_PANEL_ENABLED=false`. Tanpa token, API admin fail-closed dengan 503. Perbandingan token constant-time, halaman admin `noindex`.
 - `CLEARCLIP_INTERNAL_TOKEN` melindungi API bot. Token ini hanya dipakai server Next.js dan tidak pernah dikirim ke browser. Nilai di bawah 16 karakter ditolak.
 - Panel bot hanya mendengarkan di `127.0.0.1:3999`, menolak header `Host` asing, dan mengirim header keamanan (CSP, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `nosniff`). QR hilang setelah WhatsApp tertaut.
-- Host publik lewat tunnel harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job, koneksi, verifikasi, dan kontrol jeda yang memerlukan token internal, bukan panel/QR loopback.
+- Host publik lewat reverse proxy harus didaftarkan eksplisit di `WA_PUBLIC_HOSTS`; host itu hanya mendapat API job, koneksi, verifikasi, dan kontrol jeda yang memerlukan token internal, bukan panel/QR loopback.
 - Endpoint koneksi bot (`/api/admin/connection*`) dan kontrol jeda (`/api/admin/sending`) dilindungi token internal. Di sisi web, semua route admin memeriksa token admin. Aksi reset sesi memutus perangkat tertaut, menghapus file sesi lokal, lalu meminta QR baru; hanya bisa dilakukan pemegang token admin.
 - Endpoint publik `/api/server-status` hanya mengembalikan status koneksi, nama akun/server, dan waktu cek. Nomor bot ditampilkan pada langkah verifikasi agar pengguna bisa mengirim kode opt-in; QR dan data chat tetap tidak dikirim ke web.
 - **Verifikasi opt-in:** kode 6 digit dibuat di bot dan ditampilkan di web lewat tautan `wa.me`; bot tidak mengirim kode apa pun lewat WhatsApp. Nomor tujuan harus mengirim `VERIFIKASI <kode>` dari WhatsApp-nya sendiri. Kode berlaku 10 menit. Token sesi acak 256-bit terikat ke nomor, disimpan sebagai hash, dan wajib dibawa saat upload. Permintaan kode baru tidak membatalkan kode pending sesi lain.
@@ -327,7 +349,7 @@ Bot dan pemrosesan:
 
 | Variabel | Bawaan | Fungsi |
 |---|---|---|
-| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job, koneksi, verifikasi, dan kontrol jeda lewat tunnel. |
+| `WA_PUBLIC_HOSTS` | kosong | Host publik yang boleh mengakses API job, koneksi, verifikasi, dan kontrol jeda lewat reverse proxy. |
 | `CLEARCLIP_ALLOWED_ORIGINS` | kosong | Origin web yang boleh melakukan upload langsung ke bot (isi origin Vercel dan domain kustom). |
 | `WA_ALLOWLIST` | kosong | Nomor/JID yang dilayani bot chat, dipisah koma. Bila diisi, verifikasi dan STOP/MULAI dari nomor lain ikut diabaikan. |
 | `WA_TARGET_SIZE_MB` | `15.0` | Target ukuran preview chat. |
@@ -428,6 +450,9 @@ public/images/contributors/rendydevs.jpg  avatar GitHub rendydevs
 public/images/contributors/deepseek-agent.png  mark DeepSeek Agent (bukan logo resmi DeepSeek)
 .agents/skills/                     skill Motion AI Kit (motion, motion-animate, ...)
 .codex/config.toml                  MCP server "motion" untuk agen Codex
+deploy/
+  clearclip-bot.service             unit systemd bot produksi
+  Caddyfile                          reverse proxy HTTPS bot.clearclip.my.id
 ```
 
 ## Keputusan desain
@@ -450,6 +475,6 @@ public/images/contributors/deepseek-agent.png  mark DeepSeek Agent (bukan logo r
 1. Uji pengiriman dokumen HD dan preview ke beberapa nomor nyata, termasuk video dua bagian, lalu ukur hasil setelah diunggah ke Status.
 2. Tambahkan CAPTCHA/Turnstile, monitoring, dan alert otomatis untuk lonjakan penyalahgunaan; pertimbangkan Cloud API resmi untuk produksi.
 3. Pindahkan job store ke PostgreSQL, tambahkan retensi otomatis dan kuota.
-4. Rapikan deployment: Next.js + bot di VPS, atau upload langsung ke object storage dengan worker terpisah; jangka panjang pakai Cloud API resmi.
+4. Bila ingin seluruh stack di satu server, pindahkan web Next.js ke VPS yang sama; saat ini web di Vercel dan bot di VPS sudah berjalan terpisah.
 5. Tambah observability: log terstruktur, metrik waktu proses, retry pengiriman.
 6. Setelah alur Status WhatsApp stabil, rancang pipeline TikTok terpisah.

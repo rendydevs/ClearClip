@@ -1,0 +1,5 @@
+# Bot API publik ClearClip. DNS A record untuk host ini harus mengarah ke IP VPS.
+bot.clearclip.my.id {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3999
+}

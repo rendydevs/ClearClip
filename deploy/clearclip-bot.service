@@ -1,0 +1,28 @@
+[Unit]
+Description=ClearClip WhatsApp Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=clearclip
+Group=clearclip
+WorkingDirectory=/opt/clearclip
+Environment=NODE_ENV=production
+Environment=HOME=/opt/clearclip
+ExecStart=/usr/bin/node --import tsx wa/bot.ts
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=clearclip-bot
+
+[Install]
+WantedBy=multi-user.target
